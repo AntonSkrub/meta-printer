@@ -79,7 +79,7 @@ func TestPDFString_NonASCII(t *testing.T) {
 func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(testMeta, 90)
+	data, _ := buildHeaderPDF(testMeta, 432)
 	for _, want := range []string{"report.pdf", "/home/user", "BT", "ET", "%PDF-", "%%EOF"} {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Errorf("header PDF missing %q", want)
@@ -93,7 +93,7 @@ func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 func TestBuildHeaderPDF_WrapsLongValues(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("a", 200)}, 90)
+	data, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("a", 200)}, 432)
 	if !bytes.Contains(data, []byte(strings.Repeat("a", 84))) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 90))) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 26))) {
@@ -148,7 +148,7 @@ func TestUnavailablePathAppearsInHeaders(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			meta := &Metadata{Filename: "Sample PDF", Filepath: tc.path}
-			pdf, _ := buildHeaderPDF(meta, 90)
+			pdf, _ := buildHeaderPDF(meta, 432)
 			if !bytes.Contains(pdf, []byte("(Filename: Sample PDF)")) || !bytes.Contains(pdf, []byte("(Path: "+tc.path+")")) {
 				t.Fatalf("PDF header missing fallback: %s", pdf)
 			}
@@ -373,7 +373,7 @@ func TestPrependPDF_OnlyFirstPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	const pageWidth = 595.0
-	headerWidth := math.Ceil(float64(len([]rune("Path: "+testMeta.Filepath))) * 4.8)
+	headerWidth := math.Floor(105 * 72 / 25.4)
 	if offset := pageWidth - (x + scale*headerWidth); math.Abs(offset-10*72/25.4) > 0.25 {
 		t.Errorf("header right offset = %.2f points; want 10 mm", offset)
 	}
@@ -419,6 +419,44 @@ func TestPrependPDF_NarrowPageWrapsWithinMargins(t *testing.T) {
 }
 
 //nolint:paralleltest // pdfcpu's config directory is process-global.
+func TestPrependPDF_FixedHeaderStart(t *testing.T) {
+	const pageWidth = 595
+	original := buildTextPDF([]string{"original"}, pageWidth, 842, 100)
+	for _, path := range []string{"a.pdf", strings.Repeat("x", 160)} {
+		var out bytes.Buffer
+		if err := Prepend("application/pdf", &Metadata{Filename: "file.pdf", Filepath: path}, bytes.NewReader(original), &out); err != nil {
+			t.Fatal(err)
+		}
+		err := api.ExtractContent(bytes.NewReader(out.Bytes()), []string{"1"}, func(r io.Reader, _ int) error {
+			content, err := io.ReadAll(r)
+			if err != nil {
+				return err
+			}
+			transform := regexp.MustCompile(`q [0-9.]+ 0\.00000 0\.00000 [0-9.]+ ([0-9.]+) [0-9.]+ cm /\S+ gs /\S+ Do`).FindSubmatch(content)
+			if transform == nil {
+				return errors.New("header transform not found")
+			}
+			x, err := strconv.ParseFloat(string(transform[1]), 64)
+			if err != nil {
+				return err
+			}
+			if offset := pageWidth - x; math.Abs(offset-115*72/25.4) > 1 {
+				t.Errorf("header start offset = %.2f points; want approximately 115 mm", offset)
+			}
+			return nil
+		}, model.NewDefaultConfiguration())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	header, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("x", 100)}, int(math.Floor(105*72/25.4)))
+	if !bytes.Contains(header, []byte("(Path: "+strings.Repeat("x", 55)+")")) ||
+		!bytes.Contains(header, []byte("("+strings.Repeat("x", 45)+")")) {
+		t.Fatal("long path was not wrapped at the fixed header width")
+	}
+}
+
+//nolint:paralleltest // pdfcpu's config directory is process-global.
 func TestPrependPDF_RejectsOversizedHeader(t *testing.T) {
 	original := buildTextPDF([]string{"original"}, 200, 200, 20)
 	var out bytes.Buffer
@@ -454,7 +492,7 @@ func TestPrependPDF_RotatedPageRightAlignment(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		width := math.Ceil(float64(len([]rune("Path: "+testMeta.Filepath))) * 4.8)
+		width := math.Floor(105 * 72 / 25.4)
 		if offset := 842 - x - width; math.Abs(offset-10*72/25.4) > 0.25 {
 			t.Errorf("rotated page header right offset = %.2f points", offset)
 		}
@@ -543,7 +581,7 @@ func TestPrependPDF_ExtractedWrappedPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := `Path: x{84}\s+x{66}`
+	pattern := `Path: x{55}\s+x{61}\s+x{34}`
 	if !regexp.MustCompile(pattern).Match(text) {
 		t.Fatalf("wrapped path not present in extracted text: %q", text)
 	}
