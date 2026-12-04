@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -94,10 +95,76 @@ func TestBuildHeaderPDF_WrapsLongValues(t *testing.T) {
 	t.Parallel()
 
 	data, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("a", 200)}, 432)
-	if !bytes.Contains(data, []byte(strings.Repeat("a", 84))) ||
+	if !bytes.Contains(data, []byte("(Path: )")) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 90))) ||
-		!bytes.Contains(data, []byte(strings.Repeat("a", 26))) {
+		!bytes.Contains(data, []byte(strings.Repeat("a", 20))) {
 		t.Error("long path was not wrapped")
+	}
+}
+
+func TestWrapHeaderLine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, input string
+		width       int
+		want        []string
+	}{
+		{"slashes", "/home/user/reports.pdf", 12, []string{"/home/user/", "reports.pdf"}},
+		{"spaces", "invoice from client", 12, []string{"invoice ", "from client"}},
+		{"hyphens", "insurance-policy.pdf", 12, []string{"insurance-", "policy.pdf"}},
+		{"last delimiter", "a/b c-defghi", 8, []string{"a/b c-", "defghi"}},
+		{"delimiter at boundary", "abc/defgh", 4, []string{"abc/", "defg", "h"}},
+		{"unbroken segment", "abcdefghij", 4, []string{"abcd", "efgh", "ij"}},
+		{"long segment after label", "Path: abcdefghij", 8, []string{"Path: ", "abcdefgh", "ij"}},
+		{"repeated spaces and separators", "a//b  c-d", 5, []string{"a//b ", " c-d"}},
+		{"unicode", "café naïve", 7, []string{"café ", "naïve"}},
+		{"single rune width", "/ab", 1, []string{"/", "a", "b"}},
+		{"exact width", "abc/def", 7, []string{"abc/def"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := wrapHeaderLine(tc.input, tc.width)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %#v, want %#v", got, tc.want)
+			}
+			if strings.Join(got, "") != tc.input {
+				t.Fatal("wrapping changed the input")
+			}
+			for _, line := range got {
+				if len([]rune(line)) > tc.width {
+					t.Fatalf("line exceeds width: %q", line)
+				}
+			}
+		})
+	}
+}
+
+func TestNaturalPathWrappingInPDFAndPostScript(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{
+		Filename: "report-final.pdf",
+		Filepath: "/home/user/Financial Documents/insurance-policy/report-final.pdf",
+	}
+	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	for _, line := range []string{
+		"(Path: /home/user/Financial Documents/insurance-policy/report-)",
+		"(final.pdf)",
+	} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("PDF header missing %q", line)
+		}
+	}
+	var ps bytes.Buffer
+	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &ps); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"(  Path     : /home/user/Financial ) show",
+		"(Documents/insurance-policy/report-) show",
+		"(final.pdf) show",
+	} {
+		if !strings.Contains(ps.String(), line) {
+			t.Errorf("PostScript cover missing %q", line)
+		}
 	}
 }
 
@@ -130,9 +197,9 @@ func TestPrependPostScriptWrapsLongPath(t *testing.T) {
 	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "(  Path     : "+strings.Repeat("x", 22)+") show") ||
+	if !strings.Contains(out.String(), "(  Path     : ) show") ||
 		!strings.Contains(out.String(), "("+strings.Repeat("x", 35)+") show") ||
-		!strings.Contains(out.String(), "("+strings.Repeat("x", 23)+") show") {
+		!strings.Contains(out.String(), "("+strings.Repeat("x", 10)+") show") {
 		t.Fatal("PostScript path was not wrapped")
 	}
 }
@@ -142,9 +209,9 @@ func TestUnavailablePathAppearsInHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		path, psFirst, psContinuation string
 	}{
-		{"unavailable - ambiguous match", "unavailable - ambiguou", "s match"},
+		{"unavailable - ambiguous match", "unavailable - ", "ambiguous match"},
 		{"unavailable - no match", "unavailable - no match", ""},
-		{"unavailable - lookup error", "unavailable - lookup e", "rror"},
+		{"unavailable - lookup error", "unavailable - lookup ", "error"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			meta := &Metadata{Filename: "Sample PDF", Filepath: tc.path}
@@ -450,8 +517,9 @@ func TestPrependPDF_FixedHeaderStart(t *testing.T) {
 		}
 	}
 	header, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("x", 100)}, int(math.Floor(105*72/25.4)))
-	if !bytes.Contains(header, []byte("(Path: "+strings.Repeat("x", 55)+")")) ||
-		!bytes.Contains(header, []byte("("+strings.Repeat("x", 45)+")")) {
+	if !bytes.Contains(header, []byte("(Path: )")) ||
+		!bytes.Contains(header, []byte("("+strings.Repeat("x", 61)+")")) ||
+		!bytes.Contains(header, []byte("("+strings.Repeat("x", 39)+")")) {
 		t.Fatal("long path was not wrapped at the fixed header width")
 	}
 }
@@ -581,7 +649,7 @@ func TestPrependPDF_ExtractedWrappedPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := `Path: x{55}\s+x{61}\s+x{34}`
+	pattern := `Path:\s+x{61}\s+x{61}\s+x{28}`
 	if !regexp.MustCompile(pattern).Match(text) {
 		t.Fatalf("wrapped path not present in extracted text: %q", text)
 	}

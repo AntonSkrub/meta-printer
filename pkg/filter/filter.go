@@ -66,8 +66,15 @@ func wrapHeaderLine(value string, maxRunes int) []string {
 	runes := []rune(value)
 	var lines []string
 	for len(runes) > maxRunes {
-		lines = append(lines, string(runes[:maxRunes]))
-		runes = runes[maxRunes:]
+		end := maxRunes
+		for i := maxRunes - 1; i >= 0; i-- {
+			if runes[i] == ' ' || runes[i] == '-' || runes[i] == '/' {
+				end = i + 1
+				break
+			}
+		}
+		lines = append(lines, string(runes[:end]))
+		runes = runes[end:]
 	}
 	return append(lines, string(runes))
 }

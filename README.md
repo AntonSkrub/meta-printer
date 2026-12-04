@@ -7,7 +7,7 @@ The Meta-Printer is a background application that intercepts print jobs and adds
 - **PostScript:** a PostScript metadata cover page is prepended ahead of the original document.
 
 The filter detects the format it receives, which may differ from the original job format after CUPS conversion. For example, an Okular PostScript job converted to PDF receives the PDF header.
-The PDF header starts approximately 115 mm from the right edge and 5 mm from the top, with a fixed-width area ending approximately 10 mm from the right. Long paths wrap across lines. On narrow pages the area shrinks to preserve margins. Print scaling, page geometry and the printer's unprintable margins can affect its physical position or clip it.
+The PDF header starts approximately 115 mm from the right edge and 5 mm from the top, with a fixed-width area ending approximately 10 mm from the right. Long paths wrap at spaces, hyphens or slashes when possible; long unbroken segments are split as needed. On narrow pages the area shrinks to preserve margins. Print scaling, page geometry and the printer's unprintable margins can affect its physical position or clip it.
 If the metadata is too long to fit on the first PDF page or PostScript cover, the filter reports an error instead of silently cutting it off.
 
 The original filename and path are included when the filter can match the job to a daemon database record. Otherwise the filename uses the CUPS job title, and the path reports that it is unavailable (with a reason such as an ambiguous match).
