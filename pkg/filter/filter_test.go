@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -79,7 +80,7 @@ func TestPDFString_NonASCII(t *testing.T) {
 func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(testMeta, 90)
+	data, _ := buildHeaderPDF(testMeta, 432)
 	for _, want := range []string{"report.pdf", "/home/user", "BT", "ET", "%PDF-", "%%EOF"} {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Errorf("header PDF missing %q", want)
@@ -93,11 +94,77 @@ func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 func TestBuildHeaderPDF_WrapsLongValues(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("a", 200)}, 90)
-	if !bytes.Contains(data, []byte(strings.Repeat("a", 84))) ||
+	data, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("a", 200)}, 432)
+	if !bytes.Contains(data, []byte("(Path: )")) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 90))) ||
-		!bytes.Contains(data, []byte(strings.Repeat("a", 26))) {
+		!bytes.Contains(data, []byte(strings.Repeat("a", 20))) {
 		t.Error("long path was not wrapped")
+	}
+}
+
+func TestWrapHeaderLine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, input string
+		width       int
+		want        []string
+	}{
+		{"slashes", "/home/user/reports.pdf", 12, []string{"/home/user/", "reports.pdf"}},
+		{"spaces", "invoice from client", 12, []string{"invoice ", "from client"}},
+		{"hyphens", "insurance-policy.pdf", 12, []string{"insurance-", "policy.pdf"}},
+		{"last delimiter", "a/b c-defghi", 8, []string{"a/b c-", "defghi"}},
+		{"delimiter at boundary", "abc/defgh", 4, []string{"abc/", "defg", "h"}},
+		{"unbroken segment", "abcdefghij", 4, []string{"abcd", "efgh", "ij"}},
+		{"long segment after label", "Path: abcdefghij", 8, []string{"Path: ", "abcdefgh", "ij"}},
+		{"repeated spaces and separators", "a//b  c-d", 5, []string{"a//b ", " c-d"}},
+		{"unicode", "café naïve", 7, []string{"café ", "naïve"}},
+		{"single rune width", "/ab", 1, []string{"/", "a", "b"}},
+		{"exact width", "abc/def", 7, []string{"abc/def"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := wrapHeaderLine(tc.input, tc.width)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %#v, want %#v", got, tc.want)
+			}
+			if strings.Join(got, "") != tc.input {
+				t.Fatal("wrapping changed the input")
+			}
+			for _, line := range got {
+				if len([]rune(line)) > tc.width {
+					t.Fatalf("line exceeds width: %q", line)
+				}
+			}
+		})
+	}
+}
+
+func TestNaturalPathWrappingInPDFAndPostScript(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{
+		Filename: "report-final.pdf",
+		Filepath: "/home/user/Financial Documents/insurance-policy/report-final.pdf",
+	}
+	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	for _, line := range []string{
+		"(Path: /home/user/Financial Documents/insurance-policy/report-)",
+		"(final.pdf)",
+	} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("PDF header missing %q", line)
+		}
+	}
+	var ps bytes.Buffer
+	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &ps); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"(  Path     : /home/user/Financial ) show",
+		"(Documents/insurance-policy/report-) show",
+		"(final.pdf) show",
+	} {
+		if !strings.Contains(ps.String(), line) {
+			t.Errorf("PostScript cover missing %q", line)
+		}
 	}
 }
 
@@ -130,10 +197,58 @@ func TestPrependPostScriptWrapsLongPath(t *testing.T) {
 	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "(  Path     : "+strings.Repeat("x", 22)+") show") ||
+	if !strings.Contains(out.String(), "(  Path     : ) show") ||
 		!strings.Contains(out.String(), "("+strings.Repeat("x", 35)+") show") ||
-		!strings.Contains(out.String(), "("+strings.Repeat("x", 23)+") show") {
+		!strings.Contains(out.String(), "("+strings.Repeat("x", 10)+") show") {
 		t.Fatal("PostScript path was not wrapped")
+	}
+}
+
+func TestUnavailablePathAppearsInHeaders(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path, psFirst, psContinuation string
+	}{
+		{"unavailable - ambiguous match", "unavailable - ", "ambiguous match"},
+		{"unavailable - no match", "unavailable - no match", ""},
+		{"unavailable - lookup error", "unavailable - lookup ", "error"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			meta := &Metadata{Filename: "Sample PDF", Filepath: tc.path}
+			pdf, _ := buildHeaderPDF(meta, 432)
+			if !bytes.Contains(pdf, []byte("(Filename: Sample PDF)")) || !bytes.Contains(pdf, []byte("(Path: "+tc.path+")")) {
+				t.Fatalf("PDF header missing fallback: %s", pdf)
+			}
+			ps, err := buildPSCoverPage(meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(ps, "(  Filename : Sample PDF) show") ||
+				!strings.Contains(ps, "(  Path     : "+tc.psFirst+") show") ||
+				(tc.psContinuation != "" && !strings.Contains(ps, "("+tc.psContinuation+") show")) {
+				t.Fatalf("PostScript cover missing fallback: %s", ps)
+			}
+		})
+	}
+}
+
+func TestUncertainPathAppearsInHeaders(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{Filename: "Invoice", Filepath: "/docs/invoice.pdf", PathUncertain: true}
+	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	for _, line := range []string{"(Filename: Invoice)", "(Possible path: /docs/invoice.pdf)", "(Confidence: low)"} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("PDF header missing %q", line)
+		}
+	}
+	var ps bytes.Buffer
+	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &ps); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"(  Filename : Invoice) show", "(  Possible path: /docs/invoice.pdf) show", "(  Confidence: low) show"} {
+		if !strings.Contains(ps.String(), line) {
+			t.Errorf("PostScript cover missing %q", line)
+		}
 	}
 }
 
@@ -345,7 +460,7 @@ func TestPrependPDF_OnlyFirstPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	const pageWidth = 595.0
-	headerWidth := math.Ceil(float64(len([]rune("Path: "+testMeta.Filepath))) * 4.8)
+	headerWidth := math.Floor(105 * 72 / 25.4)
 	if offset := pageWidth - (x + scale*headerWidth); math.Abs(offset-10*72/25.4) > 0.25 {
 		t.Errorf("header right offset = %.2f points; want 10 mm", offset)
 	}
@@ -391,6 +506,45 @@ func TestPrependPDF_NarrowPageWrapsWithinMargins(t *testing.T) {
 }
 
 //nolint:paralleltest // pdfcpu's config directory is process-global.
+func TestPrependPDF_FixedHeaderStart(t *testing.T) {
+	const pageWidth = 595
+	original := buildTextPDF([]string{"original"}, pageWidth, 842, 100)
+	for _, path := range []string{"a.pdf", strings.Repeat("x", 160)} {
+		var out bytes.Buffer
+		if err := Prepend("application/pdf", &Metadata{Filename: "file.pdf", Filepath: path}, bytes.NewReader(original), &out); err != nil {
+			t.Fatal(err)
+		}
+		err := api.ExtractContent(bytes.NewReader(out.Bytes()), []string{"1"}, func(r io.Reader, _ int) error {
+			content, err := io.ReadAll(r)
+			if err != nil {
+				return err
+			}
+			transform := regexp.MustCompile(`q [0-9.]+ 0\.00000 0\.00000 [0-9.]+ ([0-9.]+) [0-9.]+ cm /\S+ gs /\S+ Do`).FindSubmatch(content)
+			if transform == nil {
+				return errors.New("header transform not found")
+			}
+			x, err := strconv.ParseFloat(string(transform[1]), 64)
+			if err != nil {
+				return err
+			}
+			if offset := pageWidth - x; math.Abs(offset-115*72/25.4) > 1 {
+				t.Errorf("header start offset = %.2f points; want approximately 115 mm", offset)
+			}
+			return nil
+		}, model.NewDefaultConfiguration())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	header, _ := buildHeaderPDF(&Metadata{Filepath: strings.Repeat("x", 100)}, int(math.Floor(105*72/25.4)))
+	if !bytes.Contains(header, []byte("(Path: )")) ||
+		!bytes.Contains(header, []byte("("+strings.Repeat("x", 61)+")")) ||
+		!bytes.Contains(header, []byte("("+strings.Repeat("x", 39)+")")) {
+		t.Fatal("long path was not wrapped at the fixed header width")
+	}
+}
+
+//nolint:paralleltest // pdfcpu's config directory is process-global.
 func TestPrependPDF_RejectsOversizedHeader(t *testing.T) {
 	original := buildTextPDF([]string{"original"}, 200, 200, 20)
 	var out bytes.Buffer
@@ -426,7 +580,7 @@ func TestPrependPDF_RotatedPageRightAlignment(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		width := math.Ceil(float64(len([]rune("Path: "+testMeta.Filepath))) * 4.8)
+		width := math.Floor(105 * 72 / 25.4)
 		if offset := 842 - x - width; math.Abs(offset-10*72/25.4) > 0.25 {
 			t.Errorf("rotated page header right offset = %.2f points", offset)
 		}
@@ -515,9 +669,41 @@ func TestPrependPDF_ExtractedWrappedPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := `Path: x{84}\s+x{66}`
+	pattern := `Path:\s+x{61}\s+x{61}\s+x{28}`
 	if !regexp.MustCompile(pattern).Match(text) {
 		t.Fatalf("wrapped path not present in extracted text: %q", text)
+	}
+}
+
+//nolint:paralleltest // pdfcpu's config directory is process-global.
+func TestPrependPDF_ExtractedUncertainPath(t *testing.T) {
+	pdftotext, err := exec.LookPath("pdftotext")
+	if err != nil {
+		t.Skip("pdftotext is not installed")
+	}
+	original := buildTextPDF([]string{"original"}, 595, 842, 100)
+	meta := &Metadata{Filename: "Invoice", Filepath: "/docs/invoice.pdf", PathUncertain: true}
+	var out bytes.Buffer
+	if err := Prepend("application/pdf", meta, bytes.NewReader(original), &out); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pdfPath, textPath := filepath.Join(dir, "output.pdf"), filepath.Join(dir, "output.txt")
+	if err := os.WriteFile(pdfPath, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(pdftotext, "-layout", pdfPath, textPath) // #nosec G204 -- executable and files are trusted.
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pdftotext: %v: %s", err, output)
+	}
+	text, err := os.ReadFile(textPath) // #nosec G304 -- file is under t.TempDir().
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Filename: Invoice", "Possible path: /docs/invoice.pdf", "Confidence: low"} {
+		if !bytes.Contains(text, []byte(line)) {
+			t.Errorf("printed PDF missing %q in %q", line, text)
+		}
 	}
 }
 

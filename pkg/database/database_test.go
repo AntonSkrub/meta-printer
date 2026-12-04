@@ -74,8 +74,9 @@ func TestLookupByJobTitle(t *testing.T) {
 	if err := s.RecordOpen("other.pdf", "/docs/other.pdf", "", "Sample PDF", 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.LookupByJobTitle("Sample PDF"); !errors.Is(err, ErrAmbiguousJobTitle) {
-		t.Fatalf("duplicate title: %v", err)
+	record, err = s.LookupByJobTitle("Sample PDF")
+	if !errors.Is(err, ErrAmbiguousJobTitle) || record == nil || record.Filepath != "/docs/other.pdf" {
+		t.Fatalf("duplicate title candidate: %+v, %v", record, err)
 	}
 	if err := s.RecordOpen("other.pdf", "/docs/other.pdf", "", "New title", 0, 0); err != nil {
 		t.Fatal(err)
@@ -305,6 +306,50 @@ func TestLookupByFileHashDistinguishesSameFilename(t *testing.T) {
 	}
 	if m.Filepath != "/home/user/documents/invoice.pdf" {
 		t.Errorf("expected latest filename match, got %q", m.Filepath)
+	}
+}
+
+func TestLookupByFileHashAmbiguousDistinctPaths(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	for i := 0; i < 2; i++ {
+		if err := s.RecordOpen("one.pdf", "/docs/one.pdf", "same", "", 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := s.LookupByFileHash("same")
+	if err != nil || record.Filepath != "/docs/one.pdf" {
+		t.Fatalf("repeated opens of one path: %+v, %v", record, err)
+	}
+	if err := s.RecordOpen("two.pdf", "/downloads/two.pdf", "same", "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	record, err = s.LookupByFileHash("same")
+	if !errors.Is(err, ErrAmbiguousFileHash) || record == nil || record.Filepath != "/downloads/two.pdf" {
+		t.Fatalf("ambiguous hash candidate: %+v, %v", record, err)
+	}
+	if err := s.RecordOpen("one.pdf", "/docs/one.pdf", "same", "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	record, err = s.LookupByFileHash("same")
+	if !errors.Is(err, ErrAmbiguousFileHash) || record == nil || record.Filepath != "/docs/one.pdf" {
+		t.Fatalf("reopened candidate: %+v, %v", record, err)
+	}
+	if err := s.RecordOpen("two.pdf", "/downloads/two.pdf", "changed", "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	record, err = s.LookupByFileHash("same")
+	if err != nil || record.Filepath != "/docs/one.pdf" {
+		t.Fatalf("latest record should replace old hash: %+v, %v", record, err)
+	}
+	if err := s.RecordOpen("one.pdf", "/docs/one.pdf", "", "", 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LookupByFileHash("same"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("latest missing hash should not reuse old hash: %v", err)
+	}
+	if _, err := s.LookupByFileHash(""); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("empty hash must not match: %v", err)
 	}
 }
 

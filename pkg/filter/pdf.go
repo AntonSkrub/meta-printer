@@ -38,14 +38,11 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 		width, height = height, width
 	}
 	const pointsPerMM = 72.0 / 25.4
-	maxRunes := int(math.Floor((math.Floor(width - 20*pointsPerMM)) / 4.8))
-	if maxRunes > 90 {
-		maxRunes = 90
-	}
-	if maxRunes < 1 {
+	headerWidth := int(math.Floor(math.Min(105*pointsPerMM, width-20*pointsPerMM)))
+	if headerWidth < 5 {
 		return fmt.Errorf("pdf: page is too narrow for the metadata header")
 	}
-	header, headerHeight := buildHeaderPDF(m, maxRunes)
+	header, headerHeight := buildHeaderPDF(m, headerWidth)
 	if float64(headerHeight)+3.175*pointsPerMM > height {
 		return fmt.Errorf("pdf: metadata header does not fit on the first page")
 	}
@@ -62,24 +59,24 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 
 // buildHeaderPDF produces a small PDF stamp, rather than a full-size page.
 // The stamp is placed over the existing page content, not added as a page.
-func buildHeaderPDF(m *Metadata, maxLineRunes int) ([]byte, int) {
+func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
+	// Courier's glyph width is 0.6 em at an 8-point font size.
+	maxLineRunes := int(math.Floor(float64(width) / 4.8))
+	pathLabel := "Path: "
+	if m.PathUncertain {
+		pathLabel = "Possible path: "
+	}
 	values := []string{
 		"Filename: " + m.Filename,
-		"Path: " + m.Filepath,
+		pathLabel + m.Filepath,
+	}
+	if m.PathUncertain {
+		values = append(values, "Confidence: low")
 	}
 	var lines []string
 	for _, value := range values {
 		lines = append(lines, wrapHeaderLine(value, maxLineRunes)...)
 	}
-	maxWidth := 0
-	for _, line := range lines {
-		if width := len([]rune(line)); width > maxWidth {
-			maxWidth = width
-		}
-	}
-
-	// Courier's glyph width is 0.6 em at an 8-point font size.
-	width := int(math.Ceil(float64(maxWidth) * 4.8))
 	height := len(lines)*11 + 4
 	return buildTextPDF(lines, width, height, 0), height
 }

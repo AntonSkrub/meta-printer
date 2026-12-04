@@ -16,9 +16,11 @@ import (
 
 // Metadata holds the information printed with the document.
 type Metadata struct {
-	Filename  string
-	Filepath  string
-	PrintTime time.Time
+	Filename string
+	Filepath string
+	// PathUncertain indicates Filepath is a guess from an ambiguous match.
+	PathUncertain bool
+	PrintTime     time.Time
 }
 
 // Prepend detects the current stream format and adds metadata to the document.
@@ -55,7 +57,15 @@ func headerLines(m *Metadata) []string {
 		"  Document Metadata",
 		"========================================",
 	}
-	for _, value := range []string{"  Filename : " + m.Filename, "  Path     : " + m.Filepath} {
+	pathLabel := "  Path     : "
+	if m.PathUncertain {
+		pathLabel = "  Possible path: "
+	}
+	values := []string{"  Filename : " + m.Filename, pathLabel + m.Filepath}
+	if m.PathUncertain {
+		values = append(values, "  Confidence: low")
+	}
+	for _, value := range values {
 		lines = append(lines, wrapHeaderLine(value, 35)...)
 	}
 	return append(lines, "========================================", "")
@@ -66,8 +76,15 @@ func wrapHeaderLine(value string, maxRunes int) []string {
 	runes := []rune(value)
 	var lines []string
 	for len(runes) > maxRunes {
-		lines = append(lines, string(runes[:maxRunes]))
-		runes = runes[maxRunes:]
+		end := maxRunes
+		for i := maxRunes - 1; i >= 0; i-- {
+			if runes[i] == ' ' || runes[i] == '-' || runes[i] == '/' {
+				end = i + 1
+				break
+			}
+		}
+		lines = append(lines, string(runes[:end]))
+		runes = runes[end:]
 	}
 	return append(lines, string(runes))
 }
