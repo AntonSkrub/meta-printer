@@ -232,6 +232,26 @@ func TestUnavailablePathAppearsInHeaders(t *testing.T) {
 	}
 }
 
+func TestUncertainPathAppearsInHeaders(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{Filename: "Invoice", Filepath: "/docs/invoice.pdf", PathUncertain: true}
+	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	for _, line := range []string{"(Filename: Invoice)", "(Possible path: /docs/invoice.pdf)", "(Confidence: low)"} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("PDF header missing %q", line)
+		}
+	}
+	var ps bytes.Buffer
+	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &ps); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"(  Filename : Invoice) show", "(  Possible path: /docs/invoice.pdf) show", "(  Confidence: low) show"} {
+		if !strings.Contains(ps.String(), line) {
+			t.Errorf("PostScript cover missing %q", line)
+		}
+	}
+}
+
 func TestPrependPostScriptRejectsOversizedHeader(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -652,6 +672,38 @@ func TestPrependPDF_ExtractedWrappedPath(t *testing.T) {
 	pattern := `Path:\s+x{61}\s+x{61}\s+x{28}`
 	if !regexp.MustCompile(pattern).Match(text) {
 		t.Fatalf("wrapped path not present in extracted text: %q", text)
+	}
+}
+
+//nolint:paralleltest // pdfcpu's config directory is process-global.
+func TestPrependPDF_ExtractedUncertainPath(t *testing.T) {
+	pdftotext, err := exec.LookPath("pdftotext")
+	if err != nil {
+		t.Skip("pdftotext is not installed")
+	}
+	original := buildTextPDF([]string{"original"}, 595, 842, 100)
+	meta := &Metadata{Filename: "Invoice", Filepath: "/docs/invoice.pdf", PathUncertain: true}
+	var out bytes.Buffer
+	if err := Prepend("application/pdf", meta, bytes.NewReader(original), &out); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pdfPath, textPath := filepath.Join(dir, "output.pdf"), filepath.Join(dir, "output.txt")
+	if err := os.WriteFile(pdfPath, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(pdftotext, "-layout", pdfPath, textPath) // #nosec G204 -- executable and files are trusted.
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pdftotext: %v: %s", err, output)
+	}
+	text, err := os.ReadFile(textPath) // #nosec G304 -- file is under t.TempDir().
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Filename: Invoice", "Possible path: /docs/invoice.pdf", "Confidence: low"} {
+		if !bytes.Contains(text, []byte(line)) {
+			t.Errorf("printed PDF missing %q in %q", line, text)
+		}
 	}
 }
 

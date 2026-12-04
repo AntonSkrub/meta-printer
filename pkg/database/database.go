@@ -124,7 +124,8 @@ func (s *Store) DeleteOpenedBefore(cutoff time.Time) (int64, error) {
 }
 
 // LookupByJobTitle matches the latest record per path by filename or PDF title.
-// Multiple matching paths are ambiguous and must not be used for attribution.
+// For multiple matching paths it returns the most recently recorded candidate
+// together with ErrAmbiguousJobTitle; the candidate is only a guess.
 func (s *Store) LookupByJobTitle(title string) (*FileMetadata, error) {
 	if title == "" {
 		return nil, sql.ErrNoRows
@@ -158,7 +159,7 @@ func uniqueRecord(rows *sql.Rows, ambiguous error) (*FileMetadata, error) {
 		return nil, err
 	}
 	if rows.Next() {
-		return nil, ambiguous
+		return record, ambiguous
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -179,8 +180,8 @@ func (s *Store) LookupByDevInode(deviceID, inodeNum uint64) (*FileMetadata, erro
 	return scanRow(row)
 }
 
-// LookupByFileHash returns a match only when one path has this hash in its
-// latest record. Multiple matching paths return ErrAmbiguousFileHash.
+// LookupByFileHash matches the latest record per path. Multiple matching paths
+// return the most recently recorded candidate together with ErrAmbiguousFileHash.
 func (s *Store) LookupByFileHash(fileHash string) (*FileMetadata, error) {
 	if fileHash == "" {
 		return nil, sql.ErrNoRows

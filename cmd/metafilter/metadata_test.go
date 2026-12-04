@@ -35,8 +35,12 @@ func TestLookupMetadataByPDFTitle(t *testing.T) {
 	meta = &filter.Metadata{Filename: "Sample PDF", Filepath: "unavailable - lookup error"}
 	result = lookupMetadata(store, "Sample PDF", bytes.NewReader(nil), "")
 	got = metadataForMatch(store, meta, "Sample PDF", result)
-	if got.Filename != "Sample PDF" || got.Filepath != "unavailable - ambiguous match" {
-		t.Fatalf("ambiguous title should retain fallback: %+v", got)
+	if got.Filename != "other.pdf" || got.Filepath != "/docs/other.pdf" || !got.PathUncertain {
+		t.Fatalf("ambiguous title should show a labelled candidate: %+v", got)
+	}
+	record, err = store.LookupByFilename("other.pdf")
+	if err != nil || record.PrintedAt != nil {
+		t.Fatalf("ambiguous title candidate marked printed: %+v, %v", record, err)
 	}
 
 	input := []byte("original content")
@@ -50,7 +54,7 @@ func TestLookupMetadataByPDFTitle(t *testing.T) {
 	meta = &filter.Metadata{Filename: "Sample PDF", Filepath: "unavailable - lookup error"}
 	result = lookupMetadata(store, "Sample PDF", bytes.NewReader(input), path)
 	got = metadataForMatch(store, meta, "Sample PDF", result)
-	if got.Filename != "three-page.pdf" || got.Filepath != "/docs/three-page.pdf" {
+	if got.Filename != "three-page.pdf" || got.Filepath != "/docs/three-page.pdf" || got.PathUncertain {
 		t.Fatalf("strong hash match should take precedence: %+v", got)
 	}
 }
@@ -80,7 +84,7 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 		t.Fatalf("duplicate hash must remain ambiguous even when title differs: %+v", result)
 	}
 	meta := metadataForMatch(store, &filter.Metadata{Filename: "First", Filepath: "unavailable - lookup error"}, "First", result)
-	if meta.Filepath != "unavailable - ambiguous match" {
+	if meta.Filename != "two.pdf" || meta.Filepath != "/docs/two.pdf" || !meta.PathUncertain {
 		t.Fatalf("unexpected ambiguous path: %+v", meta)
 	}
 	for _, title := range []string{"First", "Second"} {
@@ -91,7 +95,7 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 	}
 	result = lookupMetadata(store, "Unknown", bytes.NewReader(nil), "")
 	meta = metadataForMatch(store, &filter.Metadata{Filename: "Unknown", Filepath: "unavailable - lookup error"}, "Unknown", result)
-	if result.status != matchNotFound || meta.Filepath != "unavailable - no match" {
+	if result.status != matchNotFound || meta.Filename != "Unknown" || meta.Filepath != "unavailable - no match" || meta.PathUncertain {
 		t.Fatalf("missing match: %+v %+v", result, meta)
 	}
 	if err := store.Close(); err != nil {
@@ -99,7 +103,7 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 	}
 	result = lookupMetadata(store, "Unknown", bytes.NewReader(nil), "")
 	meta = metadataForMatch(store, &filter.Metadata{Filename: "Unknown", Filepath: "unavailable - lookup error"}, "Unknown", result)
-	if result.status != matchError || result.err == nil || meta.Filepath != "unavailable - lookup error" {
+	if result.status != matchError || result.err == nil || meta.Filename != "Unknown" || meta.Filepath != "unavailable - lookup error" || meta.PathUncertain {
 		t.Fatalf("lookup error: %+v %+v", result, meta)
 	}
 }

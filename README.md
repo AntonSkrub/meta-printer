@@ -10,7 +10,7 @@ The filter detects the format it receives, which may differ from the original jo
 The PDF header starts approximately 115 mm from the right edge and 5 mm from the top, with a fixed-width area ending approximately 10 mm from the right. Long paths wrap at spaces, hyphens or slashes when possible; long unbroken segments are split as needed. On narrow pages the area shrinks to preserve margins. Print scaling, page geometry and the printer's unprintable margins can affect its physical position or clip it.
 If the metadata is too long to fit on the first PDF page or PostScript cover, the filter reports an error instead of silently cutting it off.
 
-The original filename and path are included when the filter can match the job to a daemon database record. Otherwise the filename uses the CUPS job title, and the path reports that it is unavailable (with a reason such as an ambiguous match).
+The original filename and path are included when the filter can match the job to a daemon database record. When multiple paths match, both the filename and possible path come from the most recently recorded candidate, labelled with `Confidence: low`; both may be incorrect. When no candidate exists or lookup fails, the filename uses the CUPS job title and the path is shown as unavailable.
 
 The daemon caches hashes for unchanged files to prevent its own file reads from repeatedly triggering the watcher. SQLite waits briefly for concurrent writers. At startup and hourly thereafter, the daemon removes records opened more than 24 hours ago; cleanup may happen later if the daemon is stopped or busy. Reopen a PDF if its record has expired. SQLite normally reuses freed space rather than immediately shrinking the database file.
 
@@ -43,8 +43,10 @@ Why this is necessary:
 Current practical behavior in `metafilter`:
 
 1. Try `(device id, inode)` lookup when the input path can be stat-ed.
-2. If no inode match, try file-hash lookup. Identical hashes at multiple recorded paths are ambiguous and are not resolved by recency.
-3. If still no match, compare the CUPS job title with recorded filenames and PDF titles. Use the record only when exactly one file path matches. Ambiguous matches are logged; the path is shown as unavailable.
+2. If no inode match, try file-hash lookup. Identical hashes at multiple recorded paths are ambiguous.
+3. If still no match, compare the CUPS job title with recorded filenames and PDF titles. Multiple matching paths are ambiguous.
+
+For either kind of ambiguity, the filter logs the ambiguity and displays the most recently recorded candidate as a low-confidence possible path. It does not mark that guessed record as printed. A recorded open may come from a background process or the daemon itself, not the viewer; different files can have the same title. Recency does not prove which file was printed.
 
 The daemon reads PDF titles when files are opened and caches them along with file hashes for unchanged files. Existing database records are retained but do not gain titles automatically: reopen a PDF in a watched directory after upgrading to record its title. A unique title or hash is still only a best-effort match, not proof of identity: another indistinguishable file might not have a current record.
 

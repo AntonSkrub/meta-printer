@@ -170,8 +170,7 @@ type matchResult struct {
 	err    error
 }
 
-// buildMetadata constructs metadata for a print job, without guessing an
-// original path when lookup is ambiguous or unavailable.
+// buildMetadata constructs metadata for a print job, labelling ambiguous paths.
 func buildMetadata(title string, input io.Reader, sourcePath string) *filter.Metadata {
 	meta := &filter.Metadata{
 		Filename:  filepath.Base(title),
@@ -209,7 +208,13 @@ func metadataForMatch(store *database.Store, meta *filter.Metadata, title string
 			log.Error().Err(err).Msg("metafilter: mark printed")
 		}
 	case matchAmbiguous:
-		meta.Filepath = "unavailable - ambiguous match"
+		if result.record == nil {
+			meta.Filepath = "unavailable - ambiguous match"
+		} else {
+			meta.Filename = result.record.Filename
+			meta.Filepath = result.record.Filepath
+			meta.PathUncertain = true
+		}
 		log.Warn().Err(result.err).Str("title", title).Msg("metafilter: ambiguous metadata match")
 	case matchNotFound:
 		meta.Filepath = "unavailable - no match"
@@ -250,7 +255,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 			if record, err := store.LookupByFileHash(sourceHash); err == nil {
 				return matchResult{status: matchFound, record: record}
 			} else if errors.Is(err, database.ErrAmbiguousFileHash) {
-				return matchResult{status: matchAmbiguous, err: err}
+				return matchResult{status: matchAmbiguous, record: record, err: err}
 			} else if err != sql.ErrNoRows {
 				return matchResult{status: matchError, err: fmt.Errorf("db hash lookup: %w", err)}
 			}
@@ -260,7 +265,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 	record, err := store.LookupByJobTitle(title)
 	if err != nil {
 		if errors.Is(err, database.ErrAmbiguousJobTitle) {
-			return matchResult{status: matchAmbiguous, err: err}
+			return matchResult{status: matchAmbiguous, record: record, err: err}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return matchResult{status: matchError, err: fmt.Errorf("db job title lookup: %w", err)}
 		}

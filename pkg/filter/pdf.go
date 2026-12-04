@@ -62,9 +62,16 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
 	// Courier's glyph width is 0.6 em at an 8-point font size.
 	maxLineRunes := int(math.Floor(float64(width) / 4.8))
+	pathLabel := "Path: "
+	if m.PathUncertain {
+		pathLabel = "Possible path: "
+	}
 	values := []string{
 		"Filename: " + m.Filename,
-		"Path: " + m.Filepath,
+		pathLabel + m.Filepath,
+	}
+	if m.PathUncertain {
+		values = append(values, "Confidence: low")
 	}
 	var lines []string
 	for _, value := range values {
