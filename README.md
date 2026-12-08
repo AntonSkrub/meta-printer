@@ -36,6 +36,12 @@ The metadata block defaults to English. To print it in German, add `"language": 
 
 The filter reads the setting for each job. Invalid settings are reported and the print job fails rather than silently using the wrong language. Editing the target or reinstalling with target arguments may replace this file.
 
+## Uninstall
+
+From the extracted release, run `bash install/cups/uninstall.sh` to preview, then `bash install/cups/uninstall.sh --yes` to remove the current user's daemon service, the MetaPrinter queue, system target service and installed binaries. For a custom queue use `--printer-name NAME`; the script checks that its PPD uses `metafilter` before removing it. CUPS and the user systemd session must be running.
+
+The script preserves the database, configuration, other users' services and group membership. It does not remove other users' user services; stop those separately before uninstalling shared binaries. Review retained files before manually deleting anything.
+
 ## Identity and Matching Strategy
 
 The project uses a hybrid identity model to map print jobs to file-open events:
