@@ -26,6 +26,16 @@ The physical printer is set in `/etc/meta-printer/target.json` (root-owned), wit
 
 `meta-printer-target.service` applies it to the MetaPrinter queue at boot, so end users never need `lpadmin` rights. After editing the file run `sudo systemctl restart meta-printer-target`.
 
+### Metadata language
+
+The metadata block defaults to English. To print it in German, add `"language": "de"` to `/etc/meta-printer/target.json`; use `"en"` for English. For example:
+
+```json
+{"metaQueue": "MetaPrinter", "queue": "HP_LaserJet", "language": "de"}
+```
+
+The filter reads the setting for each job. Invalid settings are reported and the print job fails rather than silently using the wrong language. Editing the target or reinstalling with target arguments may replace this file.
+
 ## Identity and Matching Strategy
 
 The project uses a hybrid identity model to map print jobs to file-open events:

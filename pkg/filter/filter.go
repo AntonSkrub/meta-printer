@@ -21,11 +21,46 @@ type Metadata struct {
 	// PathUncertain indicates Filepath is a guess from an ambiguous match.
 	PathUncertain bool
 	PrintTime     time.Time
+	Language      string
+}
+
+type headerText struct {
+	document, filename, path, possiblePath, confidence string
+	noMatch, lookupError, ambiguous                    string
+}
+
+func textForLanguage(language string) (headerText, error) {
+	switch language {
+	case "", "en":
+		return headerText{"Document Metadata", "Filename", "Path", "Possible path", "Confidence: low",
+			"unavailable - no match", "unavailable - lookup error", "unavailable - ambiguous match"}, nil
+	case "de":
+		return headerText{"Dokumentdaten", "Dateiname", "Pfad", "Vermuteter Pfad", "Sicherheit: niedrig",
+			"nicht ermittelt - kein Treffer", "nicht ermittelt - Suchfehler", "nicht ermittelt - mehrdeutiger Treffer"}, nil
+	default:
+		return headerText{}, fmt.Errorf("filter: unsupported metadata language %q", language)
+	}
+}
+
+func (t headerText) pathValue(m *Metadata) string {
+	switch m.Filepath {
+	case "unavailable - no match":
+		return t.noMatch
+	case "unavailable - lookup error":
+		return t.lookupError
+	case "unavailable - ambiguous match":
+		return t.ambiguous
+	default:
+		return m.Filepath
+	}
 }
 
 // Prepend detects the current stream format and adds metadata to the document.
 // contentType describes the original CUPS job and may differ after conversion.
 func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
+	if _, err := textForLanguage(m.Language); err != nil {
+		return err
+	}
 	input := bufio.NewReaderSize(r, 1024)
 	header, err := input.Peek(5)
 	if err != nil && err != io.EOF {
@@ -52,18 +87,24 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 
 // headerLines returns the metadata lines used in text-based headers.
 func headerLines(m *Metadata) []string {
+	text, _ := textForLanguage(m.Language)
 	lines := []string{
 		"========================================",
-		"  Document Metadata",
+		"  " + text.document,
 		"========================================",
 	}
 	pathLabel := "  Path     : "
-	if m.PathUncertain {
-		pathLabel = "  Possible path: "
+	filenameLabel := "  Filename : "
+	if m.Language == "de" {
+		pathLabel = "  Pfad     : "
+		filenameLabel = "  Dateiname: "
 	}
-	values := []string{"  Filename : " + m.Filename, pathLabel + m.Filepath}
 	if m.PathUncertain {
-		values = append(values, "  Confidence: low")
+		pathLabel = "  " + text.possiblePath + ": "
+	}
+	values := []string{filenameLabel + m.Filename, pathLabel + text.pathValue(m)}
+	if m.PathUncertain {
+		values = append(values, "  "+text.confidence)
 	}
 	for _, value := range values {
 		lines = append(lines, wrapHeaderLine(value, 35)...)

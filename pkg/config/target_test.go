@@ -24,6 +24,8 @@ func TestTargetValidate(t *testing.T) {
 		{"queue with space", Target{MetaQueue: "MetaPrinter", Queue: "My Printer"}, true},
 		{"option-like uri", Target{MetaQueue: "MetaPrinter", URI: "-E"}, true},
 		{"uri without scheme", Target{MetaQueue: "MetaPrinter", URI: "printer"}, true},
+		{"german", Target{MetaQueue: "MetaPrinter", Queue: "HP", Language: "de"}, false},
+		{"unknown language", Target{MetaQueue: "MetaPrinter", Queue: "HP", Language: "fr"}, true},
 	}
 
 	for _, tc := range cases {
@@ -68,5 +70,17 @@ func TestLoadTarget_RejectsUnknownFieldsAndMissingFile(t *testing.T) {
 	}
 	if _, err := LoadTarget(filepath.Join(dir, "missing.json")); err == nil {
 		t.Error("LoadTarget should fail for a missing file")
+	}
+}
+
+func TestLoadTargetLanguage(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "target.json")
+	if err := os.WriteFile(path, []byte(`{"queue":"HP","language":"de"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target, err := LoadTarget(path)
+	if err != nil || target.Language != "de" {
+		t.Fatalf("loaded target = %+v, error = %v", target, err)
 	}
 }

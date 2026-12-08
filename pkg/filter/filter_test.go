@@ -252,6 +252,45 @@ func TestUncertainPathAppearsInHeaders(t *testing.T) {
 	}
 }
 
+func TestGermanMetadataHeaders(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{Filename: "rechnung.pdf", Filepath: "/docs/rechnung.pdf", PathUncertain: true, Language: "de"}
+	pdf, _ := buildHeaderPDF(meta, 432)
+	for _, line := range []string{"(Dateiname: rechnung.pdf)", "(Vermuteter Pfad: /docs/rechnung.pdf)", "(Sicherheit: niedrig)"} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("PDF missing %q", line)
+		}
+	}
+	var ps bytes.Buffer
+	if err := prependPostScript(meta, strings.NewReader("%!PS\n"), &ps); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Dokumentdaten", "Dateiname", "Vermuteter Pfad", "Sicherheit: niedrig"} {
+		if !strings.Contains(ps.String(), line) {
+			t.Errorf("PostScript missing %q", line)
+		}
+	}
+	for _, reason := range []string{"unavailable - no match", "unavailable - lookup error", "unavailable - ambiguous match"} {
+		m := &Metadata{Filename: "job", Filepath: reason, Language: "de"}
+		pdf, _ := buildHeaderPDF(m, 432)
+		if bytes.Contains(pdf, []byte("unavailable")) || !bytes.Contains(pdf, []byte("nicht ermittelt")) {
+			t.Errorf("PDF fallback not translated: %s", pdf)
+		}
+		ps, err := buildPSCoverPage(m)
+		if err != nil || strings.Contains(ps, "unavailable") || !strings.Contains(ps, "nicht ermittelt") {
+			t.Errorf("PostScript fallback not translated: %q, %v", ps, err)
+		}
+	}
+}
+
+func TestPrependRejectsUnsupportedLanguage(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := Prepend("application/postscript", &Metadata{Language: "fr"}, strings.NewReader("%!PS\n"), &out); err == nil || out.Len() != 0 {
+		t.Fatalf("unsupported language should fail without output: %v", err)
+	}
+}
+
 func TestPrependPostScriptRejectsOversizedHeader(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -701,6 +740,38 @@ func TestPrependPDF_ExtractedUncertainPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{"Filename: Invoice", "Possible path: /docs/invoice.pdf", "Confidence: low"} {
+		if !bytes.Contains(text, []byte(line)) {
+			t.Errorf("printed PDF missing %q in %q", line, text)
+		}
+	}
+}
+
+//nolint:paralleltest // pdfcpu's config directory is process-global.
+func TestPrependPDF_ExtractedGermanHeader(t *testing.T) {
+	pdftotext, err := exec.LookPath("pdftotext")
+	if err != nil {
+		t.Skip("pdftotext is not installed")
+	}
+	original := buildTextPDF([]string{"original"}, 595, 842, 100)
+	meta := &Metadata{Filename: "rechnung.pdf", Filepath: "/docs/rechnung.pdf", PathUncertain: true, Language: "de"}
+	var out bytes.Buffer
+	if err := Prepend("application/pdf", meta, bytes.NewReader(original), &out); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pdfPath, textPath := filepath.Join(dir, "output.pdf"), filepath.Join(dir, "output.txt")
+	if err := os.WriteFile(pdfPath, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(pdftotext, "-layout", pdfPath, textPath) // #nosec G204 -- executable and files are trusted.
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("pdftotext: %v: %s", err, output)
+	}
+	text, err := os.ReadFile(textPath) // #nosec G304 -- file is under t.TempDir().
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"Dateiname: rechnung.pdf", "Vermuteter Pfad: /docs/rechnung.pdf", "Sicherheit: niedrig"} {
 		if !bytes.Contains(text, []byte(line)) {
 			t.Errorf("printed PDF missing %q in %q", line, text)
 		}
