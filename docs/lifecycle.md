@@ -102,6 +102,6 @@ Before the second question the script checks that CUPS is running and that the q
 
 Always removed: the `metad` user service, the target service, the CUPS queue, `/usr/lib/cups/filter/metafilter`, `/usr/local/bin/metad`, `/usr/local/sbin/metatarget` and the PPD.
 
-Removed only after answering `y`: `/etc/meta-printer/target.json` and `/var/lib/meta-printer/metadata.db` with its `-wal` and `-shm` files. The two directories are removed if they end up empty. A custom `DatabaseDir` is not touched.
+Removed only after answering `y`: `/etc/meta-printer/target.json`, the current user's `~/.local/share/metad/meta-printer.yaml` and `/var/lib/meta-printer/metadata.db` with its `-wal` and `-shm` files. The directories are removed if they end up empty. A custom `DatabaseDir` is not touched.
 
-Never removed: the per-user configuration `~/.local/share/metad/meta-printer.yaml` (delete it manually if wanted), your membership in group `lp`, and other users' `metad` services, which must be stopped separately.
+Never removed: other users' per-user configuration files, your membership in group `lp`, and other users' `metad` services, which must be stopped separately.

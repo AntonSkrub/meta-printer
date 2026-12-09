@@ -74,6 +74,8 @@ sudo rm -f -- /usr/lib/cups/filter/metafilter /usr/local/bin/metad \
 if (( purge )); then
 	sudo rm -f -- /etc/meta-printer/target.json /var/lib/meta-printer/metadata.db /var/lib/meta-printer/metadata.db-wal /var/lib/meta-printer/metadata.db-shm
 	sudo rmdir --ignore-fail-on-non-empty /etc/meta-printer /var/lib/meta-printer
+	rm -f -- "${HOME}/.local/share/metad/meta-printer.yaml"
+	rmdir --ignore-fail-on-non-empty "${HOME}/.local/share/metad"
 	echo "MetaPrinter removed for this user. Configuration and database files were deleted."
 else
 	echo "MetaPrinter removed for this user. Configuration and database files were retained."

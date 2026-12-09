@@ -50,6 +50,13 @@ func TestUninstallScript(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			userConfig := filepath.Join(dir, ".local", "share", "metad", "meta-printer.yaml")
+			if err := os.MkdirAll(filepath.Dir(userConfig), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(userConfig, []byte("WatchDirs: []"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			cmd := exec.Command("bash", append([]string{"../../install/cups/uninstall.sh"}, tc.args...)...) // #nosec G204 -- arguments are test cases.
 			cmd.Stdin = strings.NewReader(tc.stdin)
 			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "HOME="+dir, "CALLS="+logPath,
@@ -68,6 +75,9 @@ func TestUninstallScript(t *testing.T) {
 			}
 			if strings.Contains(calls, "metadata.db") != tc.wantPurge {
 				t.Fatalf("unexpected purge calls: %s", calls)
+			}
+			if _, statErr := os.Stat(userConfig); os.IsNotExist(statErr) != tc.wantPurge {
+				t.Fatalf("user config removed = %v, want %v", os.IsNotExist(statErr), tc.wantPurge)
 			}
 			if tc.wantErr && strings.Contains(calls, "rm -f") {
 				t.Fatalf("removed components after preflight failure: %s", calls)
