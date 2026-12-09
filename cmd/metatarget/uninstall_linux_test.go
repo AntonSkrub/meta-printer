@@ -14,6 +14,8 @@ import (
 func TestUninstallScript(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
+		stdin       string
+		wantPurge   bool
 		args        []string
 		queueExists bool
 		owned       bool
@@ -21,12 +23,19 @@ func TestUninstallScript(t *testing.T) {
 		wantErr     bool
 		wantRemove  bool
 	}{
-		{"preview", nil, true, true, false, false, false},
-		{"custom queue", []string{"--printer-name", "Custom", "--yes"}, true, true, false, false, true},
-		{"foreign queue", []string{"--yes"}, true, false, false, true, false},
-		{"invalid queue", []string{"--printer-name", "../other", "--yes"}, true, true, false, true, false},
-		{"missing queue", []string{"--yes"}, false, true, false, false, false},
-		{"stopped scheduler", []string{"--yes"}, true, true, true, true, false},
+		{"declined", "n\n", false, nil, true, true, false, false, false},
+		{"declined empty", "\n", false, nil, true, true, false, false, false},
+		{"declined eof", "", false, nil, true, true, false, false, false},
+		{"custom queue", "y\nn\n", false, []string{"--printer-name", "Custom"}, true, true, false, false, true},
+		{"foreign queue", "y\ny\n", false, nil, true, false, false, true, false},
+		{"invalid queue", "y\ny\n", false, []string{"--printer-name", "../other"}, true, true, false, true, false},
+		{"missing queue", "y\nn\n", false, nil, false, true, false, false, false},
+		{"purge y", "y\ny\n", true, nil, true, true, false, false, true},
+		{"purge Y", "Y\nY\n", true, nil, true, true, false, false, true},
+		{"keep n", "y\nn\n", false, nil, true, true, false, false, true},
+		{"keep empty", "y\n\n", false, nil, true, true, false, false, true},
+		{"keep eof", "y\n", false, nil, true, true, false, false, true},
+		{"stopped scheduler", "y\ny\n", false, nil, true, true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -42,6 +51,7 @@ func TestUninstallScript(t *testing.T) {
 				}
 			}
 			cmd := exec.Command("bash", append([]string{"../../install/cups/uninstall.sh"}, tc.args...)...) // #nosec G204 -- arguments are test cases.
+			cmd.Stdin = strings.NewReader(tc.stdin)
 			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "HOME="+dir, "CALLS="+logPath,
 				"QUEUE_EXISTS="+boolDigit(tc.queueExists), "OWNED="+boolDigit(tc.owned), "STOPPED="+boolDigit(tc.stopped))
 			output, err := cmd.CombinedOutput()
@@ -55,6 +65,9 @@ func TestUninstallScript(t *testing.T) {
 			calls := string(data)
 			if strings.Contains(calls, "lpadmin -x ") != tc.wantRemove {
 				t.Fatalf("unexpected queue removal calls: %s", calls)
+			}
+			if strings.Contains(calls, "metadata.db") != tc.wantPurge {
+				t.Fatalf("unexpected purge calls: %s", calls)
 			}
 			if tc.wantErr && strings.Contains(calls, "rm -f") {
 				t.Fatalf("removed components after preflight failure: %s", calls)

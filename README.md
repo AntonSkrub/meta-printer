@@ -38,9 +38,9 @@ The filter reads the setting for each job. Invalid settings are reported and the
 
 ## Uninstall
 
-From the extracted release, run `bash install/cups/uninstall.sh` to preview, then `bash install/cups/uninstall.sh --yes` to remove the current user's daemon service, the MetaPrinter queue, system target service and installed binaries. For a custom queue use `--printer-name NAME`; the script checks that its PPD uses `metafilter` before removing it. CUPS and the user systemd session must be running.
+From the extracted release, run `bash install/cups/uninstall.sh`, confirm with `y` or `Y` at "Do you really want to uninstall MetaPrinter? [y/N]" (anything else cancels without changes) to remove the current user's daemon service, the MetaPrinter queue, system target service and installed binaries. For a custom queue use `--printer-name NAME`; the script checks that its PPD uses `metafilter` before removing it. CUPS and the user systemd session must be running.
 
-The script preserves the database, configuration, other users' services and group membership. It does not remove other users' user services; stop those separately before uninstalling shared binaries. Review retained files before manually deleting anything.
+It then asks whether to also delete the configuration (/etc/meta-printer/target.json) and database (/var/lib/meta-printer); answer y or Y to delete them, anything else keeps them. It always preserves other users' services and group membership. It does not remove other users' user services; stop those separately before uninstalling shared binaries. Review retained files before manually deleting anything.
 
 ## Identity and Matching Strategy
 
