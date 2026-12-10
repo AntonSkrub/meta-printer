@@ -96,6 +96,14 @@ func main() {
 	defer closeInput()
 
 	meta := buildMetadata(title, input, sourcePath)
+	target, err := config.LoadTarget(config.DefaultTargetPath)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			fail("read metadata language", err)
+		}
+	} else {
+		meta.Language = target.Language
+	}
 
 	// CONTENT_TYPE describes the original job, not necessarily this input.
 	contentType := os.Getenv("CONTENT_TYPE")

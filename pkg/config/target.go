@@ -23,6 +23,8 @@ type Target struct {
 	Queue string `json:"queue,omitempty"`
 	// URI is the device URI of the physical printer (ipp://, socket://, ...).
 	URI string `json:"uri,omitempty"`
+	// Language selects the metadata language; empty defaults to English.
+	Language string `json:"language,omitempty"`
 }
 
 // LoadTarget reads and validates the target file at path.
@@ -49,6 +51,9 @@ func LoadTarget(path string) (Target, error) {
 // Validate requires exactly one of Queue or URI and rejects values that could
 // be mistaken for command-line options.
 func (t Target) Validate() error {
+	if t.Language != "" && t.Language != "en" && t.Language != "de" {
+		return fmt.Errorf("target config: unsupported language %q (use en or de)", t.Language)
+	}
 	if (t.Queue == "") == (t.URI == "") {
 		return errors.New("target config: set exactly one of \"queue\" or \"uri\"")
 	}
