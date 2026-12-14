@@ -17,6 +17,14 @@ import (
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
 )
 
+const (
+	databaseDirMode       = 0o750
+	sqliteTimestampLayout = "2006-01-02 15:04:05"
+	busyTimeoutQuery      = "_pragma=busy_timeout%3D5000"
+	decimalBase           = 10
+	uint64Bits            = 64
+)
+
 // FileMetadata holds the information recorded when a file is opened.
 type FileMetadata struct {
 	ID        int64
@@ -43,7 +51,7 @@ var ErrAmbiguousFileHash = errors.New("file hash matches multiple files")
 // New opens (or creates) the SQLite database at path, creating any parent
 // directories as needed, and runs the schema migration.
 func New(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), databaseDirMode); err != nil {
 		return nil, fmt.Errorf("db: create parent directory: %w", err)
 	}
 
@@ -55,7 +63,7 @@ func New(path string) (*Store, error) {
 	if runtime.GOOS == "windows" {
 		uriPath = "/" + uriPath
 	}
-	dsn := (&url.URL{Scheme: "file", Path: uriPath, RawQuery: "_pragma=busy_timeout%3D5000"}).String()
+	dsn := (&url.URL{Scheme: "file", Path: uriPath, RawQuery: busyTimeoutQuery}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("db: open: %w", err)
@@ -88,12 +96,12 @@ func (s *Store) RecordOpen(filename, filePath, fileHash, title string, deviceID,
 
 	var devValue any
 	if deviceID != 0 {
-		devValue = strconv.FormatUint(deviceID, 10)
+		devValue = strconv.FormatUint(deviceID, decimalBase)
 	}
 
 	var inodeValue any
 	if inodeNum != 0 {
-		inodeValue = strconv.FormatUint(inodeNum, 10)
+		inodeValue = strconv.FormatUint(inodeNum, decimalBase)
 	}
 
 	_, err := s.db.Exec(
@@ -111,7 +119,7 @@ func (s *Store) RecordOpen(filename, filePath, fileHash, title string, deviceID,
 func (s *Store) DeleteOpenedBefore(cutoff time.Time) (int64, error) {
 	result, err := s.db.Exec(
 		`DELETE FROM file_metadata WHERE substr(opened_at, 1, 19) < ?`,
-		cutoff.UTC().Format("2006-01-02 15:04:05"),
+		cutoff.UTC().Format(sqliteTimestampLayout),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("db: delete expired records: %w", err)
@@ -176,7 +184,7 @@ func (s *Store) LookupByDevInode(deviceID, inodeNum uint64) (*FileMetadata, erro
 		WHERE dev_id = ? AND inode_num = ?
 		ORDER BY opened_at DESC
 		LIMIT 1
-	`, strconv.FormatUint(deviceID, 10), strconv.FormatUint(inodeNum, 10))
+	`, strconv.FormatUint(deviceID, decimalBase), strconv.FormatUint(inodeNum, decimalBase))
 	return scanRow(row)
 }
 
@@ -333,12 +341,12 @@ func scanRow(row interface{ Scan(...any) error }) (*FileMetadata, error) {
 		m.FileHash = fileHash.String
 	}
 	if deviceID.Valid {
-		if value, err := strconv.ParseUint(deviceID.String, 10, 64); err == nil {
+		if value, err := strconv.ParseUint(deviceID.String, decimalBase, uint64Bits); err == nil {
 			m.DeviceID = value
 		}
 	}
 	if inodeNum.Valid {
-		if value, err := strconv.ParseUint(inodeNum.String, 10, 64); err == nil {
+		if value, err := strconv.ParseUint(inodeNum.String, decimalBase, uint64Bits); err == nil {
 			m.InodeNum = value
 		}
 	}

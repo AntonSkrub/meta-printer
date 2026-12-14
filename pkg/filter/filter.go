@@ -14,6 +14,17 @@ import (
 	"time"
 )
 
+const (
+	languageEnglish     = "en"
+	languageGerman      = "de"
+	postScriptSignature = "%!"
+	pdfSignature        = "%PDF-"
+	// PDF headers may appear within the first bytes of the stream.
+	pdfSearchWindow = 1024
+	headerWrapRunes = 35
+	headerRule      = "========================================"
+)
+
 // Metadata holds the information printed with the document.
 type Metadata struct {
 	Filename string
@@ -31,10 +42,10 @@ type headerText struct {
 
 func textForLanguage(language string) (headerText, error) {
 	switch language {
-	case "", "en":
+	case "", languageEnglish:
 		return headerText{"Document Metadata", "Filename", "Path", "Possible path", "Confidence: low",
 			"unavailable - no match", "unavailable - lookup error", "unavailable - ambiguous match"}, nil
-	case "de":
+	case languageGerman:
 		return headerText{"Dokumentdaten", "Dateiname", "Pfad", "Vermuteter Pfad", "Sicherheit: niedrig",
 			"nicht ermittelt - kein Treffer", "nicht ermittelt - Suchfehler", "nicht ermittelt - mehrdeutiger Treffer"}, nil
 	default:
@@ -61,25 +72,24 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 	if _, err := textForLanguage(m.Language); err != nil {
 		return err
 	}
-	input := bufio.NewReaderSize(r, 1024)
-	header, err := input.Peek(5)
+	input := bufio.NewReaderSize(r, pdfSearchWindow)
+	header, err := input.Peek(len(pdfSignature))
 	if err != nil && err != io.EOF {
 		return fmt.Errorf("filter: read input signature: %w", err)
 	}
 
-	if bytes.HasPrefix(header, []byte("%!")) {
+	if bytes.HasPrefix(header, []byte(postScriptSignature)) {
 		return prependPostScript(m, input, w)
 	}
-	if bytes.HasPrefix(header, []byte("%PDF-")) {
+	if bytes.HasPrefix(header, []byte(pdfSignature)) {
 		return prependPDF(m, input, w)
 	}
 
-	// PDF headers may appear within the first 1024 bytes.
-	header, err = input.Peek(1024)
+	header, err = input.Peek(pdfSearchWindow)
 	if err != nil && err != io.EOF {
 		return fmt.Errorf("filter: read input signature: %w", err)
 	}
-	if bytes.Contains(header, []byte("%PDF-")) {
+	if bytes.Contains(header, []byte(pdfSignature)) {
 		return prependPDF(m, input, w)
 	}
 	return fmt.Errorf("filter: unsupported or unrecognized input format (CUPS content type %q)", contentType)
@@ -89,13 +99,13 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 func headerLines(m *Metadata) []string {
 	text, _ := textForLanguage(m.Language)
 	lines := []string{
-		"========================================",
+		headerRule,
 		"  " + text.document,
-		"========================================",
+		headerRule,
 	}
 	pathLabel := "  Path     : "
 	filenameLabel := "  Filename : "
-	if m.Language == "de" {
+	if m.Language == languageGerman {
 		pathLabel = "  Pfad     : "
 		filenameLabel = "  Dateiname: "
 	}
@@ -107,9 +117,9 @@ func headerLines(m *Metadata) []string {
 		values = append(values, "  "+text.confidence)
 	}
 	for _, value := range values {
-		lines = append(lines, wrapHeaderLine(value, 35)...)
+		lines = append(lines, wrapHeaderLine(value, headerWrapRunes)...)
 	}
-	return append(lines, "========================================", "")
+	return append(lines, headerRule, "")
 }
 
 func wrapHeaderLine(value string, maxRunes int) []string {

@@ -40,6 +40,11 @@ import (
 	"github.com/valentin-kaiser/go-core/version"
 )
 
+const (
+	cleanupInterval = time.Hour
+	recordRetention = 24 * time.Hour
+)
+
 func init() {
 	defer interruption.Catch()
 	api.DisableConfigDir()
@@ -107,7 +112,7 @@ func run(cfg config.Config) error {
 	}()
 
 	cleanupExpiredRecords(store)
-	cleanupTicker := time.NewTicker(time.Hour)
+	cleanupTicker := time.NewTicker(cleanupInterval)
 	defer cleanupTicker.Stop()
 
 	w, err := watcher.New()
@@ -160,7 +165,7 @@ func run(cfg config.Config) error {
 }
 
 func cleanupExpiredRecords(store *database.Store) {
-	count, err := store.DeleteOpenedBefore(time.Now().UTC().Add(-24 * time.Hour))
+	count, err := store.DeleteOpenedBefore(time.Now().UTC().Add(-recordRetention))
 	if err != nil {
 		log.Error().Err(err).Msg("metad: delete expired metadata")
 		return

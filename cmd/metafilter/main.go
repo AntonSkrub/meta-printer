@@ -39,6 +39,14 @@ import (
 	"github.com/valentin-kaiser/go-core/version"
 )
 
+const (
+	cupsSpoolDir = "/var/spool/cups"
+	// CUPS passes job-id, user, title, copies and options, and optionally a file.
+	titleArgIndex    = 3
+	filenameArgIndex = 6
+	minArgCount      = filenameArgIndex
+)
+
 func init() {
 	defer interruption.Catch()
 	apperror.ErrorHandler = func(err error, msg string) { //nolint:reassign
@@ -78,7 +86,7 @@ func main() {
 	}
 
 	// CUPS passes exactly 5 or 6 positional arguments (plus argv[0]).
-	if len(os.Args) < 6 {
+	if len(os.Args) < minArgCount {
 		log.Info().Msg("Usage: metafilter job-id user title copies options [filename]")
 		fail("arguments", fmt.Errorf("expected 5 or 6 arguments, got %d", len(os.Args)-1))
 	}
@@ -86,7 +94,7 @@ func main() {
 	// argv[1] job-id, argv[2] user, argv[3] title, argv[4] copies,
 	// argv[5] options, argv[6] (optional) filename.
 	// user := os.Args[2]
-	title := os.Args[3]
+	title := os.Args[titleArgIndex]
 
 	// Open input: file argument takes precedence over stdin.
 	input, closeInput, sourcePath, err := openInput(os.Args)
@@ -125,8 +133,8 @@ func fail(what string, err error) {
 // If argv[6] is provided and non-empty, the file is opened; otherwise stdin
 // is returned. The returned closer must be called when done.
 func openInput(args []string) (io.Reader, func(), string, error) {
-	if len(args) >= 7 && args[6] != "" {
-		trustedPath, err := resolveTrustedCupsSpoolPath(args[6])
+	if len(args) > filenameArgIndex && args[filenameArgIndex] != "" {
+		trustedPath, err := resolveTrustedCupsSpoolPath(args[filenameArgIndex])
 		if err != nil {
 			return nil, func() {}, "", err
 		}
@@ -147,7 +155,7 @@ func openInput(args []string) (io.Reader, func(), string, error) {
 // resolveTrustedCupsSpoolPath validates the CUPS filename without listing the
 // spool directory. The file itself is opened separately with symlinks rejected.
 func resolveTrustedCupsSpoolPath(path string) (string, error) {
-	return validateSpoolPath(path, "/var/spool/cups")
+	return validateSpoolPath(path, cupsSpoolDir)
 }
 
 func validateSpoolPath(path, spoolDir string) (string, error) {

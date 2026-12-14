@@ -22,6 +22,20 @@ import (
 // metafilter (running as lp under CUPS, without a usable home directory).
 const DefaultDatabaseDir = "/var/lib/meta-printer"
 
+const (
+	configName          = "meta-printer"
+	minLogLevel         = -1
+	maxLogLevel         = 5
+	defaultLogLevel     = minLogLevel
+	driverSQLite        = "sqlite"
+	defaultDatabaseHost = "localhost"
+	defaultDatabasePort = 3306
+	defaultDatabaseName = "metadata"
+	documentsDirName    = "Documents"
+	downloadsDirName    = "Downloads"
+	desktopDirName      = "Desktop"
+)
+
 // Config holds all configurable values for Meta-Printer.
 type Config struct {
 	LogLevel int8 `usage:"(0 = debug, 1 = info, 2 = warn, 3 = error, 4 = fatal, 5 = panic)"`
@@ -48,16 +62,16 @@ func Init() {
 
 	// create an instance of the configManager
 	cm := config.Manager()
-	cm.WithName("meta-printer")
+	cm.WithName(configName)
 	conf := &Config{
-		LogLevel:  -1,
+		LogLevel:  defaultLogLevel,
 		WatchDirs: defaultWatchDirs(home),
 
 		DaemonDB: DatabaseConfig{
-			Driver: "sqlite",
-			Host:   "localhost",
-			Port:   3306,
-			Name:   "metadata",
+			Driver: driverSQLite,
+			Host:   defaultDatabaseHost,
+			Port:   defaultDatabasePort,
+			Name:   defaultDatabaseName,
 		},
 		DatabaseDir: DefaultDatabaseDir,
 	}
@@ -83,9 +97,9 @@ func defaultWatchDirs(home string) []string {
 	}
 	// set up default candidate directories to watch
 	candidates := []string{
-		filepath.Join(home, "Documents"),
-		filepath.Join(home, "Downloads"),
-		filepath.Join(home, "Desktop"),
+		filepath.Join(home, documentsDirName),
+		filepath.Join(home, downloadsDirName),
+		filepath.Join(home, desktopDirName),
 	}
 	// check whether the candidate directories exist
 	var existing []string
@@ -115,7 +129,7 @@ func Write(change *Config) error {
 }
 
 func (c Config) Validate() error {
-	if c.LogLevel < -1 || c.LogLevel > 5 {
+	if c.LogLevel < minLogLevel || c.LogLevel > maxLogLevel {
 		return apperror.NewError("LogLevel must be between -1 and 5")
 	}
 	if err := c.DaemonDB.Validate(); err != nil {
@@ -143,7 +157,7 @@ func (dc DatabaseConfig) Validate() error {
 	}
 
 	switch dc.Driver {
-	case "sqlite":
+	case driverSQLite:
 		if dc.Name == "" {
 			return apperror.NewError("database name (sqlite file) is required")
 		}

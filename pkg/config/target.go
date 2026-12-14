@@ -8,6 +8,16 @@ import (
 	"strings"
 )
 
+const (
+	languageEnglish = "en"
+	languageGerman  = "de"
+	// optionPrefix marks values that lpadmin and lpstat would read as options.
+	optionPrefix       = "-"
+	whitespaceChars    = " \t\r\n"
+	queueNameForbidden = whitespaceChars + "/#:"
+	uriSchemeSeparator = ":"
+)
+
 // DefaultTargetPath is the root-owned file read by metatarget at start.
 const DefaultTargetPath = "/etc/meta-printer/target.json"
 
@@ -51,7 +61,7 @@ func LoadTarget(path string) (Target, error) {
 // Validate requires exactly one of Queue or URI and rejects values that could
 // be mistaken for command-line options.
 func (t Target) Validate() error {
-	if t.Language != "" && t.Language != "en" && t.Language != "de" {
+	if t.Language != "" && t.Language != languageEnglish && t.Language != languageGerman {
 		return fmt.Errorf("target config: unsupported language %q (use en or de)", t.Language)
 	}
 	if (t.Queue == "") == (t.URI == "") {
@@ -68,14 +78,14 @@ func (t Target) Validate() error {
 			return errors.New("target config: \"queue\" must not be the MetaPrinter queue itself")
 		}
 	}
-	if t.URI != "" && (!strings.Contains(t.URI, ":") || strings.HasPrefix(t.URI, "-") || strings.ContainsAny(t.URI, " \t\r\n")) {
+	if t.URI != "" && (!strings.Contains(t.URI, uriSchemeSeparator) || strings.HasPrefix(t.URI, optionPrefix) || strings.ContainsAny(t.URI, whitespaceChars)) {
 		return fmt.Errorf("target config: invalid uri %q", t.URI)
 	}
 	return nil
 }
 
 func validateQueueName(name, field string) error {
-	if name == "" || strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n/#:") {
+	if name == "" || strings.HasPrefix(name, optionPrefix) || strings.ContainsAny(name, queueNameForbidden) {
 		return fmt.Errorf("target config: invalid %s %q", field, name)
 	}
 	return nil
