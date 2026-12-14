@@ -45,19 +45,15 @@ const (
 	recordRetention = 24 * time.Hour
 )
 
-func init() {
+func main() {
 	defer interruption.Catch()
+
 	api.DisableConfigDir()
 	apperror.ErrorHandler = func(err error, msg string) { //nolint:reassign
 		log.Error().Err(err).Msg(msg)
 	}
 	config.Init()
-
 	zerolog.SetGlobalLevel(zerolog.Level(config.Get().LogLevel))
-}
-
-func main() {
-	defer interruption.Catch()
 
 	if flag.Help {
 		flag.PrintHelp()
