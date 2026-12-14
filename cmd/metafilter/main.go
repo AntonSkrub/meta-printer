@@ -47,16 +47,13 @@ const (
 	minArgCount      = filenameArgIndex
 )
 
-func init() {
+func main() {
 	defer interruption.Catch()
+
 	apperror.ErrorHandler = func(err error, msg string) { //nolint:reassign
 		log.Error().Err(err).Msg(msg)
 	}
 	config.Init()
-}
-
-func main() {
-	defer interruption.Catch()
 
 	if flag.Help {
 		flag.PrintHelp()
