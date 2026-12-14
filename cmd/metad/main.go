@@ -81,15 +81,24 @@ func main() {
 		}
 	}
 
-	cfg := config.Get()
-	if err := cfg.ValidateWatch(); err != nil {
-		log.Error().Err(err).Msg("metad: invalid config")
+	err := run(config.Get())
+	if err != nil {
+		log.Fatal().Err(err).Msg("metad failed")
+	}
+}
+
+// run starts the watcher and records open events until a termination signal
+// arrives. Startup errors are returned so that the deferred cleanups still run.
+func run(cfg config.Config) error {
+	err := cfg.ValidateWatch()
+	if err != nil {
+		return apperror.NewError("validating watch directories failed").AddError(err)
 	}
 
 	dbPath := filepath.Join(cfg.DatabaseDir, cfg.DaemonDB.Name+".db")
 	store, err := database.New(dbPath)
 	if err != nil {
-		log.Error().Err(err).Msg("metad: open database")
+		return apperror.NewErrorf("opening database %q failed", dbPath).AddError(err)
 	}
 	defer func() {
 		if err := store.Close(); err != nil {
@@ -103,7 +112,7 @@ func main() {
 
 	w, err := watcher.New()
 	if err != nil {
-		log.Error().Err(err).Msg("metad: create watcher")
+		return apperror.NewError("creating watcher failed").AddError(err)
 	}
 	defer w.Stop()
 
@@ -145,7 +154,7 @@ func main() {
 			cleanupExpiredRecords(store)
 		case <-sig:
 			log.Info().Msg("metad: shutting down")
-			return
+			return nil
 		}
 	}
 }
