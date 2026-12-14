@@ -10,6 +10,10 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// failedHashRetryDelay limits how often a failing hash is recomputed, because
+// every read of a watched file generates another open event.
+const failedHashRetryDelay = time.Second
+
 type cachedFileHash struct {
 	info       os.FileInfo
 	hash       string
@@ -63,7 +67,7 @@ func (c *fileHashCache) hash(path string) (string, error) {
 	if err == nil && sameFileState(info, after) {
 		entry := cachedFileHash{info: after, hash: hash, err: hashErr}
 		if hashErr != nil {
-			entry.retryAfter = time.Now().Add(time.Second)
+			entry.retryAfter = time.Now().Add(failedHashRetryDelay)
 		}
 		c.files[path] = entry
 	} else {

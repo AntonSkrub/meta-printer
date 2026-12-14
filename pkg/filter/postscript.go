@@ -6,6 +6,14 @@ import (
 	"strings"
 )
 
+const (
+	coverFontSize   = 14
+	coverLeftX      = 50
+	coverTopY       = 720
+	coverLineHeight = 20
+	coverBlankGap   = 10
+)
+
 // prependPostScript prepends a PostScript cover page containing metadata to
 // the PostScript document read from r, and writes the combined result to w.
 //
@@ -34,18 +42,18 @@ func buildPSCoverPage(m *Metadata) (string, error) {
 	sb.WriteString("%%Pages: (atend)\n")
 	sb.WriteString("%%EndComments\n")
 	sb.WriteString("%%Page: cover 1\n")
-	sb.WriteString("/Helvetica findfont 14 scalefont setfont\n")
-	y := 720
+	fmt.Fprintf(&sb, "/Helvetica findfont %d scalefont setfont\n", coverFontSize)
+	y := coverTopY
 	for _, l := range lines {
 		if l == "" {
-			y -= 10
+			y -= coverBlankGap
 			continue
 		}
-		if y < 14 {
+		if y < coverFontSize {
 			return "", fmt.Errorf("postscript: metadata does not fit on the cover page")
 		}
-		fmt.Fprintf(&sb, "50 %d moveto (%s) show\n", y, psEscapeString(l))
-		y -= 20
+		fmt.Fprintf(&sb, "%d %d moveto (%s) show\n", coverLeftX, y, psEscapeString(l))
+		y -= coverLineHeight
 	}
 	sb.WriteString("showpage\n")
 	sb.WriteString("%%EndPage\n")

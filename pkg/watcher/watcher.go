@@ -16,6 +16,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const (
+	eventQueueSize    = 128
+	errorQueueSize    = 16
+	readBufferSize    = 4096
+	pollTimeoutMillis = 200
+)
+
 // supportedExts is the set of file extensions the daemon tracks.
 var supportedExts = map[string]bool{
 	".pdf": true,
@@ -50,8 +57,8 @@ func New() (*Watcher, error) {
 	return &Watcher{
 		fd:     fd,
 		wds:    make(map[int]string),
-		Events: make(chan Event, 128),
-		Errors: make(chan error, 16),
+		Events: make(chan Event, eventQueueSize),
+		Errors: make(chan error, errorQueueSize),
 		done:   make(chan struct{}),
 	}, nil
 }
@@ -142,7 +149,7 @@ func (w *Watcher) Stop() {
 func (w *Watcher) readEvents() {
 	defer w.wg.Done()
 	// buf must be large enough for at least one inotify_event + NAME_MAX bytes.
-	buf := make([]byte, 4096)
+	buf := make([]byte, readBufferSize)
 	for {
 		select {
 		case <-w.done:
@@ -150,7 +157,7 @@ func (w *Watcher) readEvents() {
 		default:
 		}
 		fds := []unix.PollFd{{Fd: int32(w.fd), Events: unix.POLLIN}}
-		ready, err := unix.Poll(fds, 200)
+		ready, err := unix.Poll(fds, pollTimeoutMillis)
 		if errors.Is(err, unix.EINTR) {
 			continue
 		}

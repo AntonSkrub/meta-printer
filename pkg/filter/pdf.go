@@ -12,6 +12,26 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
+const (
+	pointsPerMM         = 72.0 / 25.4
+	maxHeaderWidthMM    = 105
+	headerSideMarginMM  = 20
+	headerRightOffsetMM = 10
+	headerTopOffsetMM   = 3.175
+	minHeaderWidth      = 5
+	halfTurnDegrees     = 180
+	// headerFontSize is in points; Courier glyphs are 0.6 em wide.
+	headerFontSize      = 8
+	courierGlyphWidth   = headerFontSize * 0.6
+	headerLineHeight    = 11
+	headerBottomPadding = 4
+	// headerFirstBaseline is the distance from the stamp top to the first baseline.
+	headerFirstBaseline = 10
+	printableASCIIFirst = 0x20
+	printableASCIILast  = 0x7E
+	latin1Last          = 0xFF
+)
+
 // prependPDF overlays metadata on the first page without changing the source.
 func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 	api.DisableConfigDir()
@@ -34,20 +54,19 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 		box = attrs.CropBox
 	}
 	width, height := box.Width(), box.Height()
-	if attrs.Rotate%180 != 0 {
+	if attrs.Rotate%halfTurnDegrees != 0 {
 		width, height = height, width
 	}
-	const pointsPerMM = 72.0 / 25.4
-	headerWidth := int(math.Floor(math.Min(105*pointsPerMM, width-20*pointsPerMM)))
-	if headerWidth < 5 {
+	headerWidth := int(math.Floor(math.Min(maxHeaderWidthMM*pointsPerMM, width-headerSideMarginMM*pointsPerMM)))
+	if headerWidth < minHeaderWidth {
 		return fmt.Errorf("pdf: page is too narrow for the metadata header")
 	}
 	header, headerHeight := buildHeaderPDF(m, headerWidth)
-	if float64(headerHeight)+3.175*pointsPerMM > height {
+	if float64(headerHeight)+headerTopOffsetMM*pointsPerMM > height {
 		return fmt.Errorf("pdf: metadata header does not fit on the first page")
 	}
 	stamp, err := api.PDFWatermarkForReadSeeker(bytes.NewReader(header), 1,
-		"pos:tr, off:-10 -3.175, scale:1 abs, rot:0", true, false, types.MILLIMETRES)
+		fmt.Sprintf("pos:tr, off:-%d -%g, scale:1 abs, rot:0", headerRightOffsetMM, headerTopOffsetMM), true, false, types.MILLIMETRES)
 	if err != nil {
 		return fmt.Errorf("pdf: create header: %w", err)
 	}
@@ -60,8 +79,7 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 // buildHeaderPDF produces a small PDF stamp, rather than a full-size page.
 // The stamp is placed over the existing page content, not added as a page.
 func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
-	// Courier's glyph width is 0.6 em at an 8-point font size.
-	maxLineRunes := int(math.Floor(float64(width) / 4.8))
+	maxLineRunes := int(math.Floor(float64(width) / courierGlyphWidth))
 	text, _ := textForLanguage(m.Language)
 	pathLabel := text.path + ": "
 	if m.PathUncertain {
@@ -78,15 +96,15 @@ func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
 	for _, value := range values {
 		lines = append(lines, wrapHeaderLine(value, maxLineRunes)...)
 	}
-	height := len(lines)*11 + 4
+	height := len(lines)*headerLineHeight + headerBottomPadding
 	return buildTextPDF(lines, width, height, 0), height
 }
 
 func buildTextPDF(lines []string, width, height, topInset int) []byte {
 	var content strings.Builder
-	content.WriteString("BT\n/F1 8 Tf\n")
+	fmt.Fprintf(&content, "BT\n/F1 %d Tf\n", headerFontSize)
 	for i, line := range lines {
-		fmt.Fprintf(&content, "1 0 0 1 0 %d Tm\n%s Tj\n", height-topInset-10-i*11, pdfString(line))
+		fmt.Fprintf(&content, "1 0 0 1 0 %d Tm\n%s Tj\n", height-topInset-headerFirstBaseline-i*headerLineHeight, pdfString(line))
 	}
 	content.WriteString("ET")
 	stream := content.String()
@@ -124,9 +142,9 @@ func pdfString(s string) string {
 			b.WriteString(`\)`)
 		case r == '\\':
 			b.WriteString(`\\`)
-		case r >= 0x20 && r <= 0x7E:
+		case r >= printableASCIIFirst && r <= printableASCIILast:
 			b.WriteRune(r)
-		case r > 0x7E && r <= 0xFF:
+		case r > printableASCIILast && r <= latin1Last:
 			fmt.Fprintf(&b, `\%03o`, r)
 		default:
 			b.WriteByte('_')

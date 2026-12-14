@@ -18,6 +18,13 @@ import (
 	"github.com/AntonSkrub/meta-printer/pkg/config"
 )
 
+const (
+	lpadminCommand     = "lpadmin"
+	lpstatCommand      = "lpstat"
+	deviceLinePrefix   = "device for "
+	deviceURISeparator = ": "
+)
+
 // runCmd is replaceable in tests.
 var runCmd = func(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput() // #nosec G204 -- args are validated by config.Target
@@ -56,7 +63,7 @@ func apply(path string) error {
 		return nil
 	}
 
-	if out, err := runCmd("lpadmin", "-p", t.MetaQueue, "-v", uri); err != nil {
+	if out, err := runCmd(lpadminCommand, "-p", t.MetaQueue, "-v", uri); err != nil {
 		return fmt.Errorf("lpadmin: %w: %s", err, strings.TrimSpace(out))
 	}
 	fmt.Printf("metatarget: %s now points at %s\n", t.MetaQueue, uri)
@@ -65,7 +72,7 @@ func apply(path string) error {
 
 // deviceURI returns the device URI of an existing CUPS queue.
 func deviceURI(queue string) (string, error) {
-	out, err := runCmd("lpstat", "-v", queue)
+	out, err := runCmd(lpstatCommand, "-v", queue)
 	if err != nil {
 		return "", fmt.Errorf("lpstat: %w: %s", err, strings.TrimSpace(out))
 	}
@@ -76,11 +83,11 @@ func deviceURI(queue string) (string, error) {
 // "device for HP_LaserJet: ipp://printer.local/ipp/print".
 func parseDeviceURI(out string) (string, error) {
 	for line := range strings.SplitSeq(out, "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "device for ")
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), deviceLinePrefix)
 		if !ok {
 			continue
 		}
-		if _, uri, found := strings.Cut(rest, ": "); found && uri != "" {
+		if _, uri, found := strings.Cut(rest, deviceURISeparator); found && uri != "" {
 			return strings.TrimSpace(uri), nil
 		}
 	}
