@@ -186,9 +186,9 @@ type matchResult struct {
 // buildMetadata constructs metadata for a print job, labelling ambiguous paths.
 func buildMetadata(title string, input io.Reader, sourcePath string) *filter.Metadata {
 	meta := &filter.Metadata{
-		Filename:  filepath.Base(title),
-		Filepath:  "unavailable - lookup error",
-		PrintTime: time.Now(),
+		Filename:   filepath.Base(title),
+		PathStatus: filter.PathLookupError,
+		PrintTime:  time.Now(),
 	}
 
 	cfg := config.Get()
@@ -212,30 +212,31 @@ func metadataForMatch(store *database.Store, meta *filter.Metadata, title string
 	case matchFound:
 		if result.record == nil {
 			log.Error().Msg("metafilter: metadata match has no record")
-			meta.Filepath = "unavailable - lookup error"
+			meta.PathStatus = filter.PathLookupError
 			return meta
 		}
 		meta.Filename = result.record.Filename
 		meta.Filepath = result.record.Filepath
+		meta.PathStatus = filter.PathKnown
 		if err := store.MarkPrinted(result.record.ID); err != nil {
 			log.Error().Err(err).Msg("metafilter: mark printed")
 		}
 	case matchAmbiguous:
 		if result.record == nil {
-			meta.Filepath = "unavailable - ambiguous match"
+			meta.PathStatus = filter.PathAmbiguous
 		} else {
 			meta.Filename = result.record.Filename
 			meta.Filepath = result.record.Filepath
-			meta.PathUncertain = true
+			meta.PathStatus = filter.PathPossible
 		}
 		log.Warn().Err(result.err).Str("title", title).Msg("metafilter: ambiguous metadata match")
 	case matchNotFound:
-		meta.Filepath = "unavailable - no match"
+		meta.PathStatus = filter.PathNoMatch
 	case matchError:
-		meta.Filepath = "unavailable - lookup error"
+		meta.PathStatus = filter.PathLookupError
 		log.Error().Err(result.err).Msg("metafilter: metadata lookup")
 	default:
-		meta.Filepath = "unavailable - lookup error"
+		meta.PathStatus = filter.PathLookupError
 		log.Error().Int("status", int(result.status)).Msg("metafilter: invalid metadata match status")
 	}
 	return meta

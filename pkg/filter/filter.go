@@ -25,14 +25,30 @@ const (
 	headerRule      = "========================================"
 )
 
+// PathStatus describes how trustworthy the path of a print job is.
+type PathStatus int
+
+const (
+	// PathLookupError is the zero value: no trustworthy path is available.
+	PathLookupError PathStatus = iota
+	// PathKnown means Filepath is the path of the matched file.
+	PathKnown
+	// PathPossible means Filepath is a guess from an ambiguous match.
+	PathPossible
+	// PathNoMatch means no recorded file matches the job.
+	PathNoMatch
+	// PathAmbiguous means several files match and no candidate is available.
+	PathAmbiguous
+)
+
 // Metadata holds the information printed with the document.
 type Metadata struct {
 	Filename string
-	Filepath string
-	// PathUncertain indicates Filepath is a guess from an ambiguous match.
-	PathUncertain bool
-	PrintTime     time.Time
-	Language      string
+	// Filepath is only used for PathKnown and PathPossible.
+	Filepath   string
+	PathStatus PathStatus
+	PrintTime  time.Time
+	Language   string
 }
 
 type headerText struct {
@@ -43,26 +59,43 @@ type headerText struct {
 func textForLanguage(language string) (headerText, error) {
 	switch language {
 	case "", languageEnglish:
-		return headerText{"Document Metadata", "Filename", "Path", "Possible path", "Confidence: low",
-			"unavailable - no match", "unavailable - lookup error", "unavailable - ambiguous match"}, nil
+		return headerText{
+			document:     "Document Metadata",
+			filename:     "Filename",
+			path:         "Path",
+			possiblePath: "Possible path",
+			confidence:   "Confidence: low",
+			noMatch:      "unavailable - no match",
+			lookupError:  "unavailable - lookup error",
+			ambiguous:    "unavailable - ambiguous match",
+		}, nil
 	case languageGerman:
-		return headerText{"Dokumentdaten", "Dateiname", "Pfad", "Vermuteter Pfad", "Sicherheit: niedrig",
-			"nicht ermittelt - kein Treffer", "nicht ermittelt - Suchfehler", "nicht ermittelt - mehrdeutiger Treffer"}, nil
+		return headerText{
+			document:     "Dokumentdaten",
+			filename:     "Dateiname",
+			path:         "Pfad",
+			possiblePath: "Vermuteter Pfad",
+			confidence:   "Sicherheit: niedrig",
+			noMatch:      "nicht ermittelt - kein Treffer",
+			lookupError:  "nicht ermittelt - Suchfehler",
+			ambiguous:    "nicht ermittelt - mehrdeutiger Treffer",
+		}, nil
 	default:
 		return headerText{}, fmt.Errorf("filter: unsupported metadata language %q", language)
 	}
 }
 
 func (t headerText) pathValue(m *Metadata) string {
-	switch m.Filepath {
-	case "unavailable - no match":
+	switch m.PathStatus {
+	case PathKnown, PathPossible:
+		return m.Filepath
+	case PathNoMatch:
 		return t.noMatch
-	case "unavailable - lookup error":
-		return t.lookupError
-	case "unavailable - ambiguous match":
+	case PathAmbiguous:
 		return t.ambiguous
 	default:
-		return m.Filepath
+		// PathLookupError and any unknown status.
+		return t.lookupError
 	}
 }
 
@@ -109,11 +142,11 @@ func headerLines(m *Metadata) []string {
 		pathLabel = "  Pfad     : "
 		filenameLabel = "  Dateiname: "
 	}
-	if m.PathUncertain {
+	if m.PathStatus == PathPossible {
 		pathLabel = "  " + text.possiblePath + ": "
 	}
 	values := []string{filenameLabel + m.Filename, pathLabel + text.pathValue(m)}
-	if m.PathUncertain {
+	if m.PathStatus == PathPossible {
 		values = append(values, "  "+text.confidence)
 	}
 	for _, value := range values {
