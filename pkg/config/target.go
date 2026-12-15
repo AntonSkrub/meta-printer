@@ -2,10 +2,10 @@ package config
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"strings"
+
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 const (
@@ -43,13 +43,13 @@ func LoadTarget(path string) (Target, error) {
 
 	data, err := os.ReadFile(path) // #nosec G304 -- path is an operator-provided flag
 	if err != nil {
-		return t, fmt.Errorf("read target config: %w", err)
+		return t, apperror.NewErrorf("reading target config %q failed", path).AddError(err)
 	}
 
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&t); err != nil {
-		return t, fmt.Errorf("parse target config %s: %w", path, err)
+		return t, apperror.NewErrorf("parsing target config %q failed", path).AddError(err)
 	}
 
 	if t.MetaQueue == "" {
@@ -62,10 +62,10 @@ func LoadTarget(path string) (Target, error) {
 // be mistaken for command-line options.
 func (t Target) Validate() error {
 	if t.Language != "" && t.Language != languageEnglish && t.Language != languageGerman {
-		return fmt.Errorf("target config: unsupported language %q (use en or de)", t.Language)
+		return apperror.NewErrorf("target config: unsupported language %q (use en or de)", t.Language)
 	}
 	if (t.Queue == "") == (t.URI == "") {
-		return errors.New("target config: set exactly one of \"queue\" or \"uri\"")
+		return apperror.NewError("target config: set exactly one of \"queue\" or \"uri\"")
 	}
 	if err := validateQueueName(t.MetaQueue, "metaQueue"); err != nil {
 		return err
@@ -75,18 +75,18 @@ func (t Target) Validate() error {
 			return err
 		}
 		if t.Queue == t.MetaQueue {
-			return errors.New("target config: \"queue\" must not be the MetaPrinter queue itself")
+			return apperror.NewError("target config: \"queue\" must not be the MetaPrinter queue itself")
 		}
 	}
 	if t.URI != "" && (!strings.Contains(t.URI, uriSchemeSeparator) || strings.HasPrefix(t.URI, optionPrefix) || strings.ContainsAny(t.URI, whitespaceChars)) {
-		return fmt.Errorf("target config: invalid uri %q", t.URI)
+		return apperror.NewErrorf("target config: invalid uri %q", t.URI)
 	}
 	return nil
 }
 
 func validateQueueName(name, field string) error {
 	if name == "" || strings.HasPrefix(name, optionPrefix) || strings.ContainsAny(name, queueNameForbidden) {
-		return fmt.Errorf("target config: invalid %s %q", field, name)
+		return apperror.NewErrorf("target config: invalid %s %q", field, name)
 	}
 	return nil
 }

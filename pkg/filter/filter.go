@@ -9,10 +9,11 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"time"
+
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 const (
@@ -82,7 +83,7 @@ func textForLanguage(language string) (headerText, error) {
 			ambiguous:    "nicht ermittelt - mehrdeutiger Treffer",
 		}, nil
 	default:
-		return headerText{}, fmt.Errorf("filter: unsupported metadata language %q", language)
+		return headerText{}, apperror.NewErrorf("unsupported metadata language %q", language)
 	}
 }
 
@@ -109,7 +110,7 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 	input := bufio.NewReaderSize(r, pdfSearchWindow)
 	header, err := input.Peek(len(pdfSignature))
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("filter: read input signature: %w", err)
+		return apperror.NewError("reading input signature failed").AddError(err)
 	}
 
 	if bytes.HasPrefix(header, []byte(postScriptSignature)) {
@@ -121,17 +122,20 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 
 	header, err = input.Peek(pdfSearchWindow)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return fmt.Errorf("filter: read input signature: %w", err)
+		return apperror.NewError("reading input signature failed").AddError(err)
 	}
 	if bytes.Contains(header, []byte(pdfSignature)) {
 		return prependPDF(m, input, w)
 	}
-	return fmt.Errorf("filter: unsupported or unrecognized input format (CUPS content type %q)", contentType)
+	return apperror.NewErrorf("unsupported or unrecognized input format (CUPS content type %q)", contentType)
 }
 
 // headerLines returns the metadata lines used in text-based headers.
-func headerLines(m *Metadata) []string {
-	text, _ := textForLanguage(m.Language)
+func headerLines(m *Metadata) ([]string, error) {
+	text, err := textForLanguage(m.Language)
+	if err != nil {
+		return nil, err
+	}
 	lines := []string{
 		headerRule,
 		"  " + text.document,
@@ -153,7 +157,7 @@ func headerLines(m *Metadata) []string {
 	for _, value := range values {
 		lines = append(lines, wrapHeaderLine(value, headerWrapRunes)...)
 	}
-	return append(lines, headerRule, "")
+	return append(lines, headerRule, ""), nil
 }
 
 func wrapHeaderLine(value string, maxRunes int) []string {

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 const (
@@ -25,10 +27,10 @@ func prependPostScript(m *Metadata, r io.Reader, w io.Writer) error {
 		return err
 	}
 	if _, err := fmt.Fprint(w, cover); err != nil {
-		return fmt.Errorf("postscript: write cover: %w", err)
+		return apperror.NewError("writing cover page failed").AddError(err)
 	}
 	if _, err := io.Copy(w, r); err != nil {
-		return fmt.Errorf("postscript: copy original: %w", err)
+		return apperror.NewError("copying original document failed").AddError(err)
 	}
 	return nil
 }
@@ -37,7 +39,10 @@ func prependPostScript(m *Metadata, r io.Reader, w io.Writer) error {
 // with the document metadata.
 func buildPSCoverPage(m *Metadata) (string, error) {
 	var sb strings.Builder
-	lines := headerLines(m)
+	lines, err := headerLines(m)
+	if err != nil {
+		return "", err
+	}
 	sb.WriteString("%!PS-Adobe-3.0\n")
 	sb.WriteString("%%Pages: (atend)\n")
 	sb.WriteString("%%EndComments\n")
@@ -50,7 +55,7 @@ func buildPSCoverPage(m *Metadata) (string, error) {
 			continue
 		}
 		if y < coverFontSize {
-			return "", fmt.Errorf("postscript: metadata does not fit on the cover page")
+			return "", apperror.NewError("metadata does not fit on the cover page")
 		}
 		fmt.Fprintf(&sb, "%d %d moveto (%s) show\n", coverLeftX, y, psEscapeString(l))
 		y -= coverLineHeight

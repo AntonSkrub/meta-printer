@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/valentin-kaiser/go-core/apperror"
+
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
 )
 
@@ -52,12 +54,12 @@ var ErrAmbiguousFileHash = errors.New("file hash matches multiple files")
 // directories as needed, and runs the schema migration.
 func New(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), databaseDirMode); err != nil {
-		return nil, fmt.Errorf("db: create parent directory: %w", err)
+		return nil, apperror.NewErrorf("creating directory of database %q failed", path).AddError(err)
 	}
 
 	absPath, err := filepath.Abs(path)
 	if err != nil {
-		return nil, fmt.Errorf("db: resolve path: %w", err)
+		return nil, apperror.NewErrorf("resolving path %q failed", path).AddError(err)
 	}
 	uriPath := filepath.ToSlash(absPath)
 	if runtime.GOOS == "windows" {
@@ -66,17 +68,17 @@ func New(path string) (*Store, error) {
 	dsn := (&url.URL{Scheme: "file", Path: uriPath, RawQuery: busyTimeoutQuery}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, fmt.Errorf("db: open: %w", err)
+		return nil, apperror.NewErrorf("opening database %q failed", path).AddError(err)
 	}
 
 	// Single-writer SQLite; enable WAL for better concurrency.
 	if _, err := db.Exec("PRAGMA journal_mode=WAL;"); err != nil {
-		return nil, errors.Join(fmt.Errorf("db: enable WAL: %w", err), db.Close())
+		return nil, errors.Join(apperror.NewErrorf("enabling WAL of database %q failed", path).AddError(err), db.Close())
 	}
 
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
-		return nil, errors.Join(fmt.Errorf("db: migrate: %w", err), s.Close())
+		return nil, errors.Join(apperror.NewErrorf("migrating database %q failed", path).AddError(err), s.Close())
 	}
 	return s, nil
 }
@@ -103,7 +105,7 @@ func (s *Store) RecordOpen(filename, filePath, fileHash, title string, deviceID,
 		filename, filePath, hashValue, title, devValue, inodeValue, time.Now().UTC(),
 	)
 	if err != nil {
-		return fmt.Errorf("db: record open: %w", err)
+		return apperror.NewErrorf("recording open of %q failed", filePath).AddError(err)
 	}
 	return nil
 }
@@ -116,11 +118,11 @@ func (s *Store) DeleteOpenedBefore(cutoff time.Time) (int64, error) {
 		cutoff.UTC().Format(sqliteTimestampLayout),
 	)
 	if err != nil {
-		return 0, fmt.Errorf("db: delete expired records: %w", err)
+		return 0, apperror.NewError("deleting expired records failed").AddError(err)
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return 0, fmt.Errorf("db: count expired records: %w", err)
+		return 0, apperror.NewError("counting expired records failed").AddError(err)
 	}
 	return count, nil
 }
@@ -139,7 +141,7 @@ func (s *Store) LookupByJobTitle(title string) (*FileMetadata, error) {
 		  AND NOT EXISTS (SELECT 1 FROM file_metadata newer WHERE newer.filepath = f.filepath AND newer.id > f.id)
 		ORDER BY f.id DESC LIMIT 2`, filepath.Base(title), title)
 	if err != nil {
-		return nil, fmt.Errorf("db: lookup job title: %w", err)
+		return nil, apperror.NewErrorf("looking up job title %q failed", title).AddError(err)
 	}
 	return uniqueRecord(rows, ErrAmbiguousJobTitle)
 }
@@ -148,12 +150,12 @@ func uniqueRecord(rows *sql.Rows, ambiguous error) (record *FileMetadata, err er
 	defer func() {
 		closeErr := rows.Close()
 		if closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("db: close rows: %w", closeErr))
+			err = errors.Join(err, apperror.NewError("closing rows failed").AddError(closeErr))
 		}
 	}()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return nil, err
+			return nil, apperror.NewError("iterating rows failed").AddError(err)
 		}
 		return nil, sql.ErrNoRows
 	}
@@ -165,7 +167,7 @@ func uniqueRecord(rows *sql.Rows, ambiguous error) (record *FileMetadata, err er
 		return record, ambiguous
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, apperror.NewError("iterating rows failed").AddError(err)
 	}
 	return record, nil
 }
@@ -196,7 +198,7 @@ func (s *Store) LookupByFileHash(fileHash string) (*FileMetadata, error) {
 		  AND NOT EXISTS (SELECT 1 FROM file_metadata newer WHERE newer.filepath = f.filepath AND newer.id > f.id)
 		ORDER BY f.id DESC LIMIT 2`, fileHash)
 	if err != nil {
-		return nil, fmt.Errorf("db: lookup file hash: %w", err)
+		return nil, apperror.NewError("looking up file hash failed").AddError(err)
 	}
 	return uniqueRecord(rows, ErrAmbiguousFileHash)
 }
@@ -221,7 +223,7 @@ func (s *Store) MarkPrinted(id int64) error {
 		time.Now().UTC(), id,
 	)
 	if err != nil {
-		return fmt.Errorf("db: mark printed: %w", err)
+		return apperror.NewErrorf("marking record %d as printed failed", id).AddError(err)
 	}
 	return nil
 }
@@ -249,52 +251,52 @@ func (s *Store) migrate() error {
 			ON file_metadata (filename, opened_at DESC);
 	`)
 	if err != nil {
-		return err
+		return apperror.NewError("creating table file_metadata failed").AddError(err)
 	}
 
 	hasHash, err := s.columnExists("file_metadata", "file_hash")
 	if err != nil {
-		return err
+		return apperror.NewError("checking column file_hash failed").AddError(err)
 	}
 	if !hasHash {
 		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN file_hash TEXT`); err != nil {
-			return err
+			return apperror.NewError("adding column file_hash failed").AddError(err)
 		}
 	}
 
 	hasDevID, err := s.columnExists("file_metadata", "dev_id")
 	if err != nil {
-		return err
+		return apperror.NewError("checking column dev_id failed").AddError(err)
 	}
 	if !hasDevID {
 		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN dev_id TEXT`); err != nil {
-			return err
+			return apperror.NewError("adding column dev_id failed").AddError(err)
 		}
 	}
 
 	hasInodeNum, err := s.columnExists("file_metadata", "inode_num")
 	if err != nil {
-		return err
+		return apperror.NewError("checking column inode_num failed").AddError(err)
 	}
 	if !hasInodeNum {
 		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN inode_num TEXT`); err != nil {
-			return err
+			return apperror.NewError("adding column inode_num failed").AddError(err)
 		}
 	}
 
 	hasTitle, err := s.columnExists("file_metadata", "title")
 	if err != nil {
-		return err
+		return apperror.NewError("checking column title failed").AddError(err)
 	}
 	if !hasTitle {
 		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN title TEXT`); err != nil {
 			// Another process may have added the column after our check.
 			exists, checkErr := s.columnExists("file_metadata", "title")
 			if checkErr != nil {
-				return fmt.Errorf("db: check title column after migration failure: %w", checkErr)
+				return apperror.NewError("checking title column after failed migration failed").AddError(checkErr)
 			}
 			if !exists {
-				return err
+				return apperror.NewError("adding column title failed").AddError(err)
 			}
 		}
 	}
@@ -303,24 +305,24 @@ func (s *Store) migrate() error {
 		CREATE INDEX IF NOT EXISTS idx_file_hash
 			ON file_metadata (file_hash, opened_at DESC)
 	`); err != nil {
-		return err
+		return apperror.NewError("creating index idx_file_hash failed").AddError(err)
 	}
 
 	if _, err := s.db.Exec(`
 		CREATE INDEX IF NOT EXISTS idx_dev_inode
 			ON file_metadata (dev_id, inode_num, opened_at DESC)
 	`); err != nil {
-		return err
+		return apperror.NewError("creating index idx_dev_inode failed").AddError(err)
 	}
 
 	if _, err := s.db.Exec(`
 		CREATE INDEX IF NOT EXISTS idx_title ON file_metadata (title);
 		CREATE INDEX IF NOT EXISTS idx_filepath_id ON file_metadata (filepath, id);
 	`); err != nil {
-		return err
+		return apperror.NewError("creating indexes idx_title and idx_filepath_id failed").AddError(err)
 	}
 
-	return err
+	return nil
 }
 
 func scanRow(row interface{ Scan(...any) error }) (*FileMetadata, error) {
@@ -330,7 +332,10 @@ func scanRow(row interface{ Scan(...any) error }) (*FileMetadata, error) {
 	var inodeNum sql.NullString
 	var printedAt sql.NullTime
 	if err := row.Scan(&m.ID, &m.Filename, &m.Filepath, &fileHash, &deviceID, &inodeNum, &m.OpenedAt, &printedAt); err != nil {
-		return nil, err
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		return nil, apperror.NewError("scanning file metadata row failed").AddError(err)
 	}
 	if fileHash.Valid {
 		m.FileHash = fileHash.String
@@ -354,12 +359,12 @@ func scanRow(row interface{ Scan(...any) error }) (*FileMetadata, error) {
 func (s *Store) columnExists(tableName, columnName string) (exists bool, err error) {
 	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, tableName))
 	if err != nil {
-		return false, err
+		return false, apperror.NewErrorf("querying columns of table %q failed", tableName).AddError(err)
 	}
 	defer func() {
 		closeErr := rows.Close()
 		if closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("db: close rows: %w", closeErr))
+			err = errors.Join(err, apperror.NewError("closing rows failed").AddError(closeErr))
 		}
 	}()
 
@@ -370,14 +375,14 @@ func (s *Store) columnExists(tableName, columnName string) (exists bool, err err
 		var defaultValue sql.NullString
 		var pk int
 		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
-			return false, err
+			return false, apperror.NewErrorf("scanning columns of table %q failed", tableName).AddError(err)
 		}
 		if name == columnName {
 			return true, nil
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return false, err
+		return false, apperror.NewErrorf("iterating columns of table %q failed", tableName).AddError(err)
 	}
 	return false, nil
 }
