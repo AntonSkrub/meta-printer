@@ -8,6 +8,7 @@ package filter
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -107,7 +108,7 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 	}
 	input := bufio.NewReaderSize(r, pdfSearchWindow)
 	header, err := input.Peek(len(pdfSignature))
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("filter: read input signature: %w", err)
 	}
 
@@ -119,7 +120,7 @@ func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 	}
 
 	header, err = input.Peek(pdfSearchWindow)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("filter: read input signature: %w", err)
 	}
 	if bytes.Contains(header, []byte(pdfSignature)) {

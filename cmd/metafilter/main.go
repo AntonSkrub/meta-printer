@@ -261,7 +261,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 			log.Warn().Err(err).Str("path", sourcePath).Msg("metafilter: stat input")
 		} else if record, err := store.LookupByDevInode(deviceID, inodeNum); err == nil {
 			return matchResult{status: matchFound, record: record}
-		} else if err != sql.ErrNoRows {
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return matchResult{status: matchError, err: fmt.Errorf("db inode lookup: %w", err)}
 		}
 
@@ -270,7 +270,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 				return matchResult{status: matchFound, record: record}
 			} else if errors.Is(err, database.ErrAmbiguousFileHash) {
 				return matchResult{status: matchAmbiguous, record: record, err: err}
-			} else if err != sql.ErrNoRows {
+			} else if !errors.Is(err, sql.ErrNoRows) {
 				return matchResult{status: matchError, err: fmt.Errorf("db hash lookup: %w", err)}
 			}
 		}

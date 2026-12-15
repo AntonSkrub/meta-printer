@@ -116,7 +116,7 @@ func TestMigrationPreservesExistingRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { closeStore(t, s) })
 	if _, err := s.LookupByJobTitle("old.pdf"); err != nil {
 		t.Fatalf("old record: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestLookupMissing(t *testing.T) {
 
 	s := newTestStore(t)
 	_, err := s.LookupByFilename("nonexistent.pdf")
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("expected sql.ErrNoRows, got %v", err)
 	}
 }
@@ -408,12 +408,12 @@ func TestMarkPrintedWaitsForConcurrentWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { closeStore(t, s) })
 	other, err := New(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = other.Close() })
+	t.Cleanup(func() { closeStore(t, other) })
 	if err := s.RecordOpen("report.pdf", "/home/user/report.pdf", "", "", 0, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -464,5 +464,12 @@ func TestDatabasePathWithSpecialCharacters(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("database not created at requested path: %v", err)
+	}
+}
+
+func closeStore(t *testing.T, s *Store) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Errorf("closing store failed: %v", err)
 	}
 }

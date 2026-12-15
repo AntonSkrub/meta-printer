@@ -15,7 +15,7 @@ func TestLookupMetadataByPDFTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { closeStore(t, store) })
 	if err := store.RecordOpen("three-page.pdf", "/docs/three-page.pdf", "", "Sample PDF", 0, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { closeStore(t, store) })
 	input := []byte("identical")
 	path := filepath.Join(t.TempDir(), "spool")
 	if err := os.WriteFile(path, input, 0o600); err != nil {
@@ -105,5 +105,12 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 	meta = metadataForMatch(store, &filter.Metadata{Filename: "Unknown", PathStatus: filter.PathLookupError}, "Unknown", result)
 	if result.status != matchError || result.err == nil || meta.Filename != "Unknown" || meta.PathStatus != filter.PathLookupError {
 		t.Fatalf("lookup error: %+v %+v", result, meta)
+	}
+}
+
+func closeStore(t *testing.T, s *database.Store) {
+	t.Helper()
+	if err := s.Close(); err != nil {
+		t.Errorf("closing store failed: %v", err)
 	}
 }
