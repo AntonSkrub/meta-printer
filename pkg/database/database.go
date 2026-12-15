@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	tableFileMetadata     = "file_metadata"
 	databaseDirMode       = 0o750
 	sqliteTimestampLayout = "2006-01-02 15:04:05"
 	busyTimeoutQuery      = "_pragma=busy_timeout%3D5000"
@@ -254,50 +255,16 @@ func (s *Store) migrate() error {
 		return apperror.NewError("creating table file_metadata failed").AddError(err)
 	}
 
-	hasHash, err := s.columnExists("file_metadata", "file_hash")
-	if err != nil {
-		return apperror.NewError("checking column file_hash failed").AddError(err)
+	columns := []struct{ name, alterSQL string }{
+		{name: "file_hash", alterSQL: `ALTER TABLE file_metadata ADD COLUMN file_hash TEXT`},
+		{name: "dev_id", alterSQL: `ALTER TABLE file_metadata ADD COLUMN dev_id TEXT`},
+		{name: "inode_num", alterSQL: `ALTER TABLE file_metadata ADD COLUMN inode_num TEXT`},
+		{name: "title", alterSQL: `ALTER TABLE file_metadata ADD COLUMN title TEXT`},
 	}
-	if !hasHash {
-		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN file_hash TEXT`); err != nil {
-			return apperror.NewError("adding column file_hash failed").AddError(err)
-		}
-	}
-
-	hasDevID, err := s.columnExists("file_metadata", "dev_id")
-	if err != nil {
-		return apperror.NewError("checking column dev_id failed").AddError(err)
-	}
-	if !hasDevID {
-		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN dev_id TEXT`); err != nil {
-			return apperror.NewError("adding column dev_id failed").AddError(err)
-		}
-	}
-
-	hasInodeNum, err := s.columnExists("file_metadata", "inode_num")
-	if err != nil {
-		return apperror.NewError("checking column inode_num failed").AddError(err)
-	}
-	if !hasInodeNum {
-		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN inode_num TEXT`); err != nil {
-			return apperror.NewError("adding column inode_num failed").AddError(err)
-		}
-	}
-
-	hasTitle, err := s.columnExists("file_metadata", "title")
-	if err != nil {
-		return apperror.NewError("checking column title failed").AddError(err)
-	}
-	if !hasTitle {
-		if _, err := s.db.Exec(`ALTER TABLE file_metadata ADD COLUMN title TEXT`); err != nil {
-			// Another process may have added the column after our check.
-			exists, checkErr := s.columnExists("file_metadata", "title")
-			if checkErr != nil {
-				return apperror.NewError("checking title column after failed migration failed").AddError(checkErr)
-			}
-			if !exists {
-				return apperror.NewError("adding column title failed").AddError(err)
-			}
+	for _, column := range columns {
+		err = s.addColumnIfMissing(column.name, column.alterSQL)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -322,6 +289,33 @@ func (s *Store) migrate() error {
 		return apperror.NewError("creating indexes idx_title and idx_filepath_id failed").AddError(err)
 	}
 
+	return nil
+}
+
+// addColumnIfMissing adds a column to file_metadata that older databases lack.
+// metad and metafilter migrate at start, so another process may add the column
+// between the check and the ALTER statement.
+func (s *Store) addColumnIfMissing(column, alterSQL string) error {
+	exists, err := s.columnExists(tableFileMetadata, column)
+	if err != nil {
+		return apperror.NewErrorf("checking column %s failed", column).AddError(err)
+	}
+	if exists {
+		return nil
+	}
+
+	_, err = s.db.Exec(alterSQL)
+	if err == nil {
+		return nil
+	}
+
+	exists, checkErr := s.columnExists(tableFileMetadata, column)
+	if checkErr != nil {
+		return apperror.NewErrorf("checking column %s after failed migration failed", column).AddError(checkErr)
+	}
+	if !exists {
+		return apperror.NewErrorf("adding column %s failed", column).AddError(err)
+	}
 	return nil
 }
 

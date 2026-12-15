@@ -8,6 +8,7 @@ import (
 
 	"github.com/AntonSkrub/meta-printer/pkg/database"
 	"github.com/AntonSkrub/meta-printer/pkg/filter"
+	"github.com/AntonSkrub/meta-printer/pkg/fingerprint"
 )
 
 func TestLookupMetadataByPDFTitle(t *testing.T) {
@@ -48,7 +49,7 @@ func TestLookupMetadataByPDFTitle(t *testing.T) {
 	if err := os.WriteFile(path, input, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordOpen("three-page.pdf", "/docs/three-page.pdf", hashBytes(input), "Sample PDF", 0, 0); err != nil {
+	if err := store.RecordOpen("three-page.pdf", "/docs/three-page.pdf", hashOf(t, input), "Sample PDF", 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	meta = &filter.Metadata{Filename: "Sample PDF", PathStatus: filter.PathLookupError}
@@ -75,7 +76,7 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 		{"two.pdf", "/docs/two.pdf", "Second"},
 		{"two.pdf", "/docs/two.pdf", "Second"},
 	} {
-		if err := store.RecordOpen(file.name, file.path, hashBytes(input), file.title, 0, 0); err != nil {
+		if err := store.RecordOpen(file.name, file.path, hashOf(t, input), file.title, 0, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -106,6 +107,15 @@ func TestLookupMetadataAmbiguousHashAndFailures(t *testing.T) {
 	if result.status != matchError || result.err == nil || meta.Filename != "Unknown" || meta.PathStatus != filter.PathLookupError {
 		t.Fatalf("lookup error: %+v %+v", result, meta)
 	}
+}
+
+func hashOf(t *testing.T, data []byte) string {
+	t.Helper()
+	hash, err := fingerprint.HashReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("hashing test input failed: %v", err)
+	}
+	return hash
 }
 
 func closeStore(t *testing.T, s *database.Store) {
