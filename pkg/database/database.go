@@ -71,18 +71,12 @@ func New(path string) (*Store, error) {
 
 	// Single-writer SQLite; enable WAL for better concurrency.
 	if _, err := db.Exec("PRAGMA journal_mode=WAL;"); err != nil {
-		if closeErr := db.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "db: close: %v\n", closeErr)
-		}
-		return nil, fmt.Errorf("db: enable WAL: %w", err)
+		return nil, errors.Join(fmt.Errorf("db: enable WAL: %w", err), db.Close())
 	}
 
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
-		if closeErr := s.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "db: close: %v\n", closeErr)
-		}
-		return nil, fmt.Errorf("db: migrate: %w", err)
+		return nil, errors.Join(fmt.Errorf("db: migrate: %w", err), s.Close())
 	}
 	return s, nil
 }
@@ -150,10 +144,11 @@ func (s *Store) LookupByJobTitle(title string) (*FileMetadata, error) {
 	return uniqueRecord(rows, ErrAmbiguousJobTitle)
 }
 
-func uniqueRecord(rows *sql.Rows, ambiguous error) (*FileMetadata, error) {
+func uniqueRecord(rows *sql.Rows, ambiguous error) (record *FileMetadata, err error) {
 	defer func() {
-		if err := rows.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "db: close rows: %v\n", err)
+		closeErr := rows.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("db: close rows: %w", closeErr))
 		}
 	}()
 	if !rows.Next() {
@@ -162,7 +157,7 @@ func uniqueRecord(rows *sql.Rows, ambiguous error) (*FileMetadata, error) {
 		}
 		return nil, sql.ErrNoRows
 	}
-	record, err := scanRow(rows)
+	record, err = scanRow(rows)
 	if err != nil {
 		return nil, err
 	}
@@ -356,14 +351,15 @@ func scanRow(row interface{ Scan(...any) error }) (*FileMetadata, error) {
 	return &m, nil
 }
 
-func (s *Store) columnExists(tableName, columnName string) (bool, error) {
+func (s *Store) columnExists(tableName, columnName string) (exists bool, err error) {
 	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, tableName))
 	if err != nil {
 		return false, err
 	}
 	defer func() {
-		if err := rows.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "db: close rows: %v\n", err)
+		closeErr := rows.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("db: close rows: %w", closeErr))
 		}
 	}()
 
