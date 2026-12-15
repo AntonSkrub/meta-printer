@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/AntonSkrub/meta-printer/pkg/fingerprint"
 )
 
 func testPDF(title string) []byte {
@@ -91,7 +93,7 @@ func TestHashCacheReusesAndInvalidatesHashes(t *testing.T) {
 	calls := 0
 	cache.compute = func(path string) (string, error) {
 		calls++
-		return hashFile(path)
+		return fingerprint.HashFile(path)
 	}
 
 	first, err := cache.hash(path)

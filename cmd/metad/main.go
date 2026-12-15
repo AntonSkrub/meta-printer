@@ -17,10 +17,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,11 +29,10 @@ import (
 
 	"github.com/AntonSkrub/meta-printer/pkg/config"
 	"github.com/AntonSkrub/meta-printer/pkg/database"
+	"github.com/AntonSkrub/meta-printer/pkg/startup"
 	"github.com/AntonSkrub/meta-printer/pkg/watcher"
 	"github.com/valentin-kaiser/go-core/apperror"
-	"github.com/valentin-kaiser/go-core/flag"
 	"github.com/valentin-kaiser/go-core/interruption"
-	"github.com/valentin-kaiser/go-core/version"
 )
 
 const (
@@ -55,31 +50,8 @@ func main() {
 	config.Init()
 	zerolog.SetGlobalLevel(zerolog.Level(config.Get().LogLevel))
 
-	if flag.Help {
-		flag.PrintHelp()
+	if !startup.Begin("metad", "daemon") {
 		return
-	}
-
-	if flag.Version {
-		log.Info().Str("version", version.String()).Msg("metad")
-		fmt.Print(version.String())
-		return
-	}
-
-	log.Info().Msgf("=== Meta-Printer daemon %s ===", version.String())
-	if flag.Debug {
-		log.Debug().Msgf("[Init] running in debug mode")
-		log.Debug().Msgf("[App] data path: %s", flag.Path)
-
-		log.Debug().Msgf("[Git] git tag: %s", version.GitTag)
-		log.Debug().Msgf("[Git] git commit: %s", version.GitCommit)
-		log.Debug().Msgf("[Git] git short: %s", version.GitShort)
-		log.Debug().Msgf("[Git] build date: %s", version.BuildDate)
-		log.Debug().Msgf("[Runtime] version: %s %s", version.GoVersion, version.Platform)
-
-		for _, mod := range version.Modules {
-			log.Debug().Msgf("[Module] %s %s %s", mod.Path, mod.Version, mod.Sum)
-		}
 	}
 
 	err := run(config.Get())
@@ -169,22 +141,4 @@ func cleanupExpiredRecords(store *database.Store) {
 	if count > 0 {
 		log.Info().Int64("count", count).Msg("metad: deleted expired metadata")
 	}
-}
-
-func hashFile(path string) (string, error) {
-	f, err := os.Open(path) // #nosec G304 - path
-	if err != nil {
-		return "", apperror.NewErrorf("opening file %q failed", path).AddError(err)
-	}
-	defer func() {
-		if err := f.Close(); err != nil {
-			log.Error().Err(err).Str("path", path).Msg("metad: close file")
-		}
-	}()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", apperror.NewErrorf("hashing file %q failed", path).AddError(err)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }

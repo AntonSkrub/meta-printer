@@ -4,6 +4,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/AntonSkrub/meta-printer/pkg/fingerprint"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/rs/zerolog/log"
@@ -37,7 +38,7 @@ type cachedPDFTitle struct {
 func newFileHashCache() *fileHashCache {
 	return &fileHashCache{
 		files: make(map[string]cachedFileHash), titles: make(map[string]cachedPDFTitle),
-		compute: hashFile, readTitle: readPDFTitle,
+		compute: fingerprint.HashFile, readTitle: readPDFTitle,
 	}
 }
 

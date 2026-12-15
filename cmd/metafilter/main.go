@@ -18,9 +18,7 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,10 +31,10 @@ import (
 	"github.com/AntonSkrub/meta-printer/pkg/config"
 	"github.com/AntonSkrub/meta-printer/pkg/database"
 	"github.com/AntonSkrub/meta-printer/pkg/filter"
+	"github.com/AntonSkrub/meta-printer/pkg/fingerprint"
+	"github.com/AntonSkrub/meta-printer/pkg/startup"
 	"github.com/valentin-kaiser/go-core/apperror"
-	"github.com/valentin-kaiser/go-core/flag"
 	"github.com/valentin-kaiser/go-core/interruption"
-	"github.com/valentin-kaiser/go-core/version"
 )
 
 const (
@@ -55,31 +53,8 @@ func main() {
 	}
 	config.Init()
 
-	if flag.Help {
-		flag.PrintHelp()
+	if !startup.Begin("metafilter", "filter") {
 		return
-	}
-
-	if flag.Version {
-		log.Info().Str("version", version.String()).Msg("metafilter")
-		fmt.Print(version.String())
-		return
-	}
-
-	log.Info().Msgf("=== Meta-Printer filter %s ===", version.String())
-	if flag.Debug {
-		log.Debug().Msgf("[Init] running in debug mode")
-		log.Debug().Msgf("[App] data path: %s", flag.Path)
-
-		log.Debug().Msgf("[Git] git tag: %s", version.GitTag)
-		log.Debug().Msgf("[Git] git commit: %s", version.GitCommit)
-		log.Debug().Msgf("[Git] git short: %s", version.GitShort)
-		log.Debug().Msgf("[Git] build date: %s", version.BuildDate)
-		log.Debug().Msgf("[Runtime] version: %s %s", version.GoVersion, version.Platform)
-
-		for _, mod := range version.Modules {
-			log.Debug().Msgf("[Module] %s %s %s", mod.Path, mod.Version, mod.Sum)
-		}
 	}
 
 	// CUPS passes exactly 5 or 6 positional arguments (plus argv[0]).
@@ -246,10 +221,10 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 	if sourcePath != "" {
 		sourceHash := ""
 		if rs, ok := input.(io.ReadSeeker); ok {
-			if b, err := io.ReadAll(rs); err != nil {
+			if hash, err := fingerprint.HashReader(rs); err != nil {
 				log.Warn().Err(err).Str("path", sourcePath).Msg("metafilter: read input for hash")
 			} else {
-				sourceHash = hashBytes(b)
+				sourceHash = hash
 			}
 			if _, err := rs.Seek(0, io.SeekStart); err != nil {
 				log.Warn().Err(err).Str("path", sourcePath).Msg("metafilter: rewind input after hash")
@@ -257,7 +232,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 			}
 		}
 
-		if deviceID, inodeNum, err := statIdentity(sourcePath); err != nil {
+		if deviceID, inodeNum, err := fingerprint.DeviceInode(sourcePath); err != nil {
 			log.Warn().Err(err).Str("path", sourcePath).Msg("metafilter: stat input")
 		} else if record, err := store.LookupByDevInode(deviceID, inodeNum); err == nil {
 			return matchResult{status: matchFound, record: record}
@@ -286,10 +261,4 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 		return matchResult{status: matchNotFound}
 	}
 	return matchResult{status: matchFound, record: record}
-}
-
-func hashBytes(data []byte) string {
-	h := sha256.New()
-	_, _ = h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
 }

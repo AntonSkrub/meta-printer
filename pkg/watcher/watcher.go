@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/AntonSkrub/meta-printer/pkg/fingerprint"
 	"github.com/valentin-kaiser/go-core/apperror"
 	"golang.org/x/sys/unix"
 )
@@ -250,7 +251,7 @@ func (w *Watcher) readEvents() {
 			fullPath := filepath.Join(dir, name)
 			ev := Event{Name: name, Path: fullPath}
 
-			if deviceID, inodeNum, err := statIdentity(fullPath); err != nil {
+			if deviceID, inodeNum, err := fingerprint.DeviceInode(fullPath); err != nil {
 				w.reportError(apperror.NewErrorf("reading file identity of %q failed", fullPath).AddError(err))
 			} else {
 				ev.DeviceID = deviceID
@@ -264,13 +265,4 @@ func (w *Watcher) readEvents() {
 			}
 		}
 	}
-}
-
-func statIdentity(path string) (uint64, uint64, error) {
-	var stat unix.Stat_t
-	if err := unix.Stat(path, &stat); err != nil {
-		return 0, 0, err
-	}
-
-	return stat.Dev, stat.Ino, nil
 }
