@@ -82,14 +82,14 @@ func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
 	maxLineRunes := int(math.Floor(float64(width) / courierGlyphWidth))
 	text, _ := textForLanguage(m.Language)
 	pathLabel := text.path + ": "
-	if m.PathUncertain {
+	if m.PathStatus == PathPossible {
 		pathLabel = text.possiblePath + ": "
 	}
 	values := []string{
 		text.filename + ": " + m.Filename,
 		pathLabel + text.pathValue(m),
 	}
-	if m.PathUncertain {
+	if m.PathStatus == PathPossible {
 		values = append(values, text.confidence)
 	}
 	var lines []string
