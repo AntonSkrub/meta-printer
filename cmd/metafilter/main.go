@@ -85,7 +85,7 @@ func main() {
 	// CUPS passes exactly 5 or 6 positional arguments (plus argv[0]).
 	if len(os.Args) < minArgCount {
 		log.Info().Msg("Usage: metafilter job-id user title copies options [filename]")
-		fail("arguments", fmt.Errorf("expected 5 or 6 arguments, got %d", len(os.Args)-1))
+		fail("arguments", apperror.NewErrorf("expected 5 or 6 arguments, got %d", len(os.Args)-1))
 	}
 
 	// argv[1] job-id, argv[2] user, argv[3] title, argv[4] copies,
@@ -138,7 +138,7 @@ func openInput(args []string) (io.Reader, func(), string, error) {
 
 		f, err := openTrustedSpoolFile(filepath.Dir(trustedPath), filepath.Base(trustedPath))
 		if err != nil {
-			return nil, func() {}, "", fmt.Errorf("open cups spool file %q: %w", trustedPath, err)
+			return nil, func() {}, "", apperror.NewErrorf("opening CUPS spool file %q failed", trustedPath).AddError(err)
 		}
 		return f, func() {
 			if err := f.Close(); err != nil {
@@ -158,11 +158,11 @@ func resolveTrustedCupsSpoolPath(path string) (string, error) {
 func validateSpoolPath(path, spoolDir string) (string, error) {
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) {
-		return "", fmt.Errorf("input path must be absolute: %q", path)
+		return "", apperror.NewErrorf("input path must be absolute: %q", path)
 	}
 
 	if filepath.Dir(clean) != spoolDir {
-		return "", fmt.Errorf("input path must be inside %s: %q", spoolDir, path)
+		return "", apperror.NewErrorf("input path must be inside %s: %q", spoolDir, path)
 	}
 
 	return clean, nil
@@ -262,7 +262,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 		} else if record, err := store.LookupByDevInode(deviceID, inodeNum); err == nil {
 			return matchResult{status: matchFound, record: record}
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			return matchResult{status: matchError, err: fmt.Errorf("db inode lookup: %w", err)}
+			return matchResult{status: matchError, err: apperror.NewError("looking up database record by inode failed").AddError(err)}
 		}
 
 		if sourceHash != "" {
@@ -271,7 +271,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 			} else if errors.Is(err, database.ErrAmbiguousFileHash) {
 				return matchResult{status: matchAmbiguous, record: record, err: err}
 			} else if !errors.Is(err, sql.ErrNoRows) {
-				return matchResult{status: matchError, err: fmt.Errorf("db hash lookup: %w", err)}
+				return matchResult{status: matchError, err: apperror.NewError("looking up database record by file hash failed").AddError(err)}
 			}
 		}
 	}
@@ -281,7 +281,7 @@ func lookupMetadata(store *database.Store, title string, input io.Reader, source
 		if errors.Is(err, database.ErrAmbiguousJobTitle) {
 			return matchResult{status: matchAmbiguous, record: record, err: err}
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			return matchResult{status: matchError, err: fmt.Errorf("db job title lookup: %w", err)}
+			return matchResult{status: matchError, err: apperror.NewError("looking up database record by job title failed").AddError(err)}
 		}
 		return matchResult{status: matchNotFound}
 	}

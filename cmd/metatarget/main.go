@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/AntonSkrub/meta-printer/pkg/config"
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 const (
@@ -50,13 +51,13 @@ func apply(path string) error {
 	uri := t.URI
 	if t.Queue != "" {
 		if uri, err = deviceURI(t.Queue); err != nil {
-			return fmt.Errorf("resolve queue %q: %w", t.Queue, err)
+			return apperror.NewErrorf("resolving device URI of queue %q failed", t.Queue).AddError(err)
 		}
 	}
 
 	current, err := deviceURI(t.MetaQueue)
 	if err != nil {
-		return fmt.Errorf("read current target of %q: %w", t.MetaQueue, err)
+		return apperror.NewErrorf("reading current target of queue %q failed", t.MetaQueue).AddError(err)
 	}
 	if current == uri {
 		fmt.Printf("metatarget: %s already points at %s\n", t.MetaQueue, uri)
@@ -64,7 +65,7 @@ func apply(path string) error {
 	}
 
 	if out, err := runCmd(lpadminCommand, "-p", t.MetaQueue, "-v", uri); err != nil {
-		return fmt.Errorf("lpadmin: %w: %s", err, strings.TrimSpace(out))
+		return apperror.NewErrorf("running lpadmin for queue %q failed: %s", t.MetaQueue, strings.TrimSpace(out)).AddError(err)
 	}
 	fmt.Printf("metatarget: %s now points at %s\n", t.MetaQueue, uri)
 	return nil
@@ -74,7 +75,7 @@ func apply(path string) error {
 func deviceURI(queue string) (string, error) {
 	out, err := runCmd(lpstatCommand, "-v", queue)
 	if err != nil {
-		return "", fmt.Errorf("lpstat: %w: %s", err, strings.TrimSpace(out))
+		return "", apperror.NewErrorf("running lpstat for queue %q failed: %s", queue, strings.TrimSpace(out)).AddError(err)
 	}
 	return parseDeviceURI(out)
 }
@@ -91,5 +92,5 @@ func parseDeviceURI(out string) (string, error) {
 			return strings.TrimSpace(uri), nil
 		}
 	}
-	return "", fmt.Errorf("no device URI in output %q", strings.TrimSpace(out))
+	return "", apperror.NewErrorf("no device URI in output %q", strings.TrimSpace(out))
 }

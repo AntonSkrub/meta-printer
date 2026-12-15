@@ -1,13 +1,13 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"time"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/rs/zerolog/log"
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 // failedHashRetryDelay limits how often a failing hash is recomputed, because
@@ -51,7 +51,7 @@ func (c *fileHashCache) hash(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		delete(c.files, path)
-		return "", fmt.Errorf("stat: %w", err)
+		return "", apperror.NewErrorf("reading file state of %q failed", path).AddError(err)
 	}
 
 	if cached, ok := c.files[path]; ok && sameFileState(info, cached.info) {
@@ -80,7 +80,7 @@ func (c *fileHashCache) title(path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		delete(c.titles, path)
-		return "", fmt.Errorf("stat: %w", err)
+		return "", apperror.NewErrorf("reading file state of %q failed", path).AddError(err)
 	}
 	if cached, ok := c.titles[path]; ok && sameFileState(info, cached.info) {
 		return cached.title, cached.err
@@ -91,7 +91,7 @@ func (c *fileHashCache) title(path string) (string, error) {
 		c.titles[path] = cachedPDFTitle{info: after, title: title, err: titleErr}
 	} else {
 		delete(c.titles, path)
-		return "", fmt.Errorf("PDF changed while reading title")
+		return "", apperror.NewErrorf("reading title of %q failed: file changed while reading", path)
 	}
 	return title, titleErr
 }
@@ -99,7 +99,7 @@ func (c *fileHashCache) title(path string) (string, error) {
 func readPDFTitle(path string) (string, error) {
 	f, err := os.Open(path) // #nosec G304 -- path is supplied by the watcher.
 	if err != nil {
-		return "", fmt.Errorf("open: %w", err)
+		return "", apperror.NewErrorf("opening PDF %q failed", path).AddError(err)
 	}
 	defer func() {
 		if err := f.Close(); err != nil {
@@ -108,7 +108,7 @@ func readPDFTitle(path string) (string, error) {
 	}()
 	ctx, err := api.ReadAndValidate(f, model.NewDefaultConfiguration())
 	if err != nil {
-		return "", fmt.Errorf("parse PDF: %w", err)
+		return "", apperror.NewErrorf("parsing PDF %q failed", path).AddError(err)
 	}
 	return ctx.Title, nil
 }

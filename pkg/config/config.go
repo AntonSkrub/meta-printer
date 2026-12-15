@@ -58,7 +58,12 @@ type DatabaseConfig struct {
 }
 
 func Init() {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		// CUPS runs metafilter as lp without a home directory, so this is expected there.
+		log.Debug().Err(err).Msg("home directory not available, using no default watch directories")
+		home = ""
+	}
 
 	// create an instance of the configManager
 	cm := config.Manager()
@@ -76,7 +81,7 @@ func Init() {
 		DatabaseDir: DefaultDatabaseDir,
 	}
 
-	err := cm.Register(conf)
+	err = cm.Register(conf)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to register config")
 	}

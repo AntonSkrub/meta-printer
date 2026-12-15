@@ -174,7 +174,7 @@ func cleanupExpiredRecords(store *database.Store) {
 func hashFile(path string) (string, error) {
 	f, err := os.Open(path) // #nosec G304 - path
 	if err != nil {
-		return "", fmt.Errorf("open: %w", err)
+		return "", apperror.NewErrorf("opening file %q failed", path).AddError(err)
 	}
 	defer func() {
 		if err := f.Close(); err != nil {
@@ -184,7 +184,7 @@ func hashFile(path string) (string, error) {
 
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("hash: %w", err)
+		return "", apperror.NewErrorf("hashing file %q failed", path).AddError(err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

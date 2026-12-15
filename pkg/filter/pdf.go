@@ -10,6 +10,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+	"github.com/valentin-kaiser/go-core/apperror"
 )
 
 const (
@@ -38,16 +39,16 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 
 	original, err := io.ReadAll(r)
 	if err != nil {
-		return fmt.Errorf("pdf: read input: %w", err)
+		return apperror.NewError("reading PDF input failed").AddError(err)
 	}
 
 	ctx, err := api.ReadAndValidate(bytes.NewReader(original), model.NewDefaultConfiguration())
 	if err != nil {
-		return fmt.Errorf("pdf: read page geometry: %w", err)
+		return apperror.NewError("reading PDF page geometry failed").AddError(err)
 	}
 	_, _, attrs, err := ctx.PageDict(1, false)
 	if err != nil {
-		return fmt.Errorf("pdf: read first page: %w", err)
+		return apperror.NewError("reading first PDF page failed").AddError(err)
 	}
 	box := attrs.MediaBox
 	if attrs.CropBox != nil {
@@ -59,28 +60,34 @@ func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
 	}
 	headerWidth := int(math.Floor(math.Min(maxHeaderWidthMM*pointsPerMM, width-headerSideMarginMM*pointsPerMM)))
 	if headerWidth < minHeaderWidth {
-		return fmt.Errorf("pdf: page is too narrow for the metadata header")
+		return apperror.NewError("page is too narrow for the metadata header")
 	}
-	header, headerHeight := buildHeaderPDF(m, headerWidth)
+	header, headerHeight, err := buildHeaderPDF(m, headerWidth)
+	if err != nil {
+		return err
+	}
 	if float64(headerHeight)+headerTopOffsetMM*pointsPerMM > height {
-		return fmt.Errorf("pdf: metadata header does not fit on the first page")
+		return apperror.NewError("metadata header does not fit on the first page")
 	}
 	stamp, err := api.PDFWatermarkForReadSeeker(bytes.NewReader(header), 1,
 		fmt.Sprintf("pos:tr, off:-%d -%g, scale:1 abs, rot:0", headerRightOffsetMM, headerTopOffsetMM), true, false, types.MILLIMETRES)
 	if err != nil {
-		return fmt.Errorf("pdf: create header: %w", err)
+		return apperror.NewError("creating metadata header failed").AddError(err)
 	}
 	if err := api.AddWatermarks(bytes.NewReader(original), w, []string{"1"}, stamp, nil); err != nil {
-		return fmt.Errorf("pdf: add header: %w", err)
+		return apperror.NewError("adding metadata header failed").AddError(err)
 	}
 	return nil
 }
 
 // buildHeaderPDF produces a small PDF stamp, rather than a full-size page.
 // The stamp is placed over the existing page content, not added as a page.
-func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
+func buildHeaderPDF(m *Metadata, width int) ([]byte, int, error) {
 	maxLineRunes := int(math.Floor(float64(width) / courierGlyphWidth))
-	text, _ := textForLanguage(m.Language)
+	text, err := textForLanguage(m.Language)
+	if err != nil {
+		return nil, 0, err
+	}
 	pathLabel := text.path + ": "
 	if m.PathStatus == PathPossible {
 		pathLabel = text.possiblePath + ": "
@@ -97,7 +104,7 @@ func buildHeaderPDF(m *Metadata, width int) ([]byte, int) {
 		lines = append(lines, wrapHeaderLine(value, maxLineRunes)...)
 	}
 	height := len(lines)*headerLineHeight + headerBottomPadding
-	return buildTextPDF(lines, width, height, 0), height
+	return buildTextPDF(lines, width, height, 0), height, nil
 }
 
 func buildTextPDF(lines []string, width, height, topInset int) []byte {

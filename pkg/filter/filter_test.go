@@ -81,7 +81,7 @@ func TestPDFString_NonASCII(t *testing.T) {
 func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(testMeta, 432)
+	data, _, _ := buildHeaderPDF(testMeta, 432)
 	for _, want := range []string{"report.pdf", "/home/user", "BT", "ET", "%PDF-", "%%EOF"} {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Errorf("header PDF missing %q", want)
@@ -95,7 +95,7 @@ func TestBuildHeaderPDF_ContainsMetadata(t *testing.T) {
 func TestBuildHeaderPDF_WrapsLongValues(t *testing.T) {
 	t.Parallel()
 
-	data, _ := buildHeaderPDF(&Metadata{PathStatus: PathKnown, Filepath: strings.Repeat("a", 200)}, 432)
+	data, _, _ := buildHeaderPDF(&Metadata{PathStatus: PathKnown, Filepath: strings.Repeat("a", 200)}, 432)
 	if !bytes.Contains(data, []byte("(Path: )")) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 90))) ||
 		!bytes.Contains(data, []byte(strings.Repeat("a", 20))) {
@@ -146,7 +146,7 @@ func TestNaturalPathWrappingInPDFAndPostScript(t *testing.T) {
 		Filepath:   "/home/user/Financial Documents/insurance-policy/report-final.pdf",
 		PathStatus: PathKnown,
 	}
-	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	pdf, _, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
 	for _, line := range []string{
 		"(Path: /home/user/Financial Documents/insurance-policy/report-)",
 		"(final.pdf)",
@@ -221,7 +221,7 @@ func TestUnavailablePathAppearsInHeaders(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := &Metadata{Filename: "Sample PDF", PathStatus: tc.status}
-			pdf, _ := buildHeaderPDF(meta, 432)
+			pdf, _, _ := buildHeaderPDF(meta, 432)
 			if !bytes.Contains(pdf, []byte("(Filename: Sample PDF)")) || !bytes.Contains(pdf, []byte("(Path: "+tc.path+")")) {
 				t.Fatalf("PDF header missing fallback: %s", pdf)
 			}
@@ -241,7 +241,7 @@ func TestUnavailablePathAppearsInHeaders(t *testing.T) {
 func TestUncertainPathAppearsInHeaders(t *testing.T) {
 	t.Parallel()
 	meta := &Metadata{Filename: "Invoice", Filepath: "/docs/invoice.pdf", PathStatus: PathPossible}
-	pdf, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
+	pdf, _, _ := buildHeaderPDF(meta, int(math.Floor(105*72/25.4)))
 	for _, line := range []string{"(Filename: Invoice)", "(Possible path: /docs/invoice.pdf)", "(Confidence: low)"} {
 		if !bytes.Contains(pdf, []byte(line)) {
 			t.Errorf("PDF header missing %q", line)
@@ -261,7 +261,7 @@ func TestUncertainPathAppearsInHeaders(t *testing.T) {
 func TestGermanMetadataHeaders(t *testing.T) {
 	t.Parallel()
 	meta := &Metadata{Filename: "rechnung.pdf", Filepath: "/docs/rechnung.pdf", PathStatus: PathPossible, Language: "de"}
-	pdf, _ := buildHeaderPDF(meta, 432)
+	pdf, _, _ := buildHeaderPDF(meta, 432)
 	for _, line := range []string{"(Dateiname: rechnung.pdf)", "(Vermuteter Pfad: /docs/rechnung.pdf)", "(Sicherheit: niedrig)"} {
 		if !bytes.Contains(pdf, []byte(line)) {
 			t.Errorf("PDF missing %q", line)
@@ -278,7 +278,7 @@ func TestGermanMetadataHeaders(t *testing.T) {
 	}
 	for _, status := range []PathStatus{PathNoMatch, PathLookupError, PathAmbiguous} {
 		m := &Metadata{Filename: "job", PathStatus: status, Language: "de"}
-		pdf, _ := buildHeaderPDF(m, 432)
+		pdf, _, _ := buildHeaderPDF(m, 432)
 		if bytes.Contains(pdf, []byte("unavailable")) || !bytes.Contains(pdf, []byte("nicht ermittelt")) {
 			t.Errorf("PDF fallback not translated: %s", pdf)
 		}
@@ -581,7 +581,7 @@ func TestPrependPDF_FixedHeaderStart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	header, _ := buildHeaderPDF(&Metadata{PathStatus: PathKnown, Filepath: strings.Repeat("x", 100)}, int(math.Floor(105*72/25.4)))
+	header, _, _ := buildHeaderPDF(&Metadata{PathStatus: PathKnown, Filepath: strings.Repeat("x", 100)}, int(math.Floor(105*72/25.4)))
 	if !bytes.Contains(header, []byte("(Path: )")) ||
 		!bytes.Contains(header, []byte("("+strings.Repeat("x", 61)+")")) ||
 		!bytes.Contains(header, []byte("("+strings.Repeat("x", 39)+")")) {
@@ -795,5 +795,19 @@ func TestPrepend_StripsMIMEParameters(t *testing.T) {
 	}
 	if !bytes.HasPrefix(out.Bytes(), []byte("%PDF-")) {
 		t.Error("expected converted output to be a PDF")
+	}
+}
+
+func TestHeaderBuildersRejectUnsupportedLanguage(t *testing.T) {
+	t.Parallel()
+	meta := &Metadata{Filename: "job", Language: "fr"}
+	if _, _, err := buildHeaderPDF(meta, 432); err == nil {
+		t.Error("buildHeaderPDF accepted an unsupported language")
+	}
+	if _, err := headerLines(meta); err == nil {
+		t.Error("headerLines accepted an unsupported language")
+	}
+	if _, err := buildPSCoverPage(meta); err == nil {
+		t.Error("buildPSCoverPage accepted an unsupported language")
 	}
 }

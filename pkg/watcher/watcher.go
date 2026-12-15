@@ -13,6 +13,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/valentin-kaiser/go-core/apperror"
 	"golang.org/x/sys/unix"
 )
 
@@ -52,7 +53,7 @@ type Watcher struct {
 func New() (*Watcher, error) {
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
 	if err != nil {
-		return nil, err
+		return nil, apperror.NewError("initializing inotify failed").AddError(err)
 	}
 	return &Watcher{
 		fd:     fd,
@@ -67,7 +68,7 @@ func New() (*Watcher, error) {
 func (w *Watcher) Add(path string) error {
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return err
+		return apperror.NewErrorf("resolving path %q failed", path).AddError(err)
 	}
 	return w.addTree(path)
 }
@@ -76,12 +77,12 @@ func (w *Watcher) addTree(root string) error {
 	var failures []error
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
-			failures = append(failures, fmt.Errorf("watch %q: %w", path, walkErr))
+			failures = append(failures, apperror.NewErrorf("watching %q failed", path).AddError(walkErr))
 			return nil
 		}
 		if !entry.IsDir() {
 			if path == root {
-				failures = append(failures, fmt.Errorf("watch %q: not a directory or is a symlink", path))
+				failures = append(failures, apperror.NewErrorf("watch %q: not a directory or is a symlink", path))
 			}
 			return nil
 		}
@@ -93,7 +94,7 @@ func (w *Watcher) addTree(root string) error {
 		}
 		w.mu.Unlock()
 		if err != nil {
-			failures = append(failures, fmt.Errorf("watch %q: %w", path, err))
+			failures = append(failures, apperror.NewErrorf("watching %q failed", path).AddError(err))
 			return filepath.SkipDir
 		}
 		return nil
@@ -113,7 +114,7 @@ func (w *Watcher) removeTree(root string) {
 		}
 		delete(w.wds, wd)
 		if _, err := unix.InotifyRmWatch(w.fd, uint32(wd)); err != nil && !errors.Is(err, unix.EINVAL) {
-			failures = append(failures, fmt.Errorf("unwatch %q: %w", path, err))
+			failures = append(failures, apperror.NewErrorf("removing watch of %q failed", path).AddError(err))
 		}
 	}
 	w.mu.Unlock()
@@ -142,7 +143,7 @@ func (w *Watcher) Stop() {
 	w.wg.Wait()
 	err := unix.Close(w.fd)
 	if err != nil {
-		w.reportError(fmt.Errorf("watcher: close fd: %w", err))
+		w.reportError(apperror.NewError("closing inotify descriptor failed").AddError(err))
 	}
 }
 
@@ -162,14 +163,14 @@ func (w *Watcher) readEvents() {
 			continue
 		}
 		if err != nil {
-			w.reportError(fmt.Errorf("watcher: poll: %w", err))
+			w.reportError(apperror.NewError("polling inotify descriptor failed").AddError(err))
 			return
 		}
 		if ready == 0 {
 			continue
 		}
 		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
-			w.reportError(fmt.Errorf("watcher: unexpected poll events: %d", fds[0].Revents))
+			w.reportError(apperror.NewErrorf("unexpected poll events: %d", fds[0].Revents))
 			return
 		}
 		n, err := unix.Read(w.fd, buf)
@@ -181,7 +182,7 @@ func (w *Watcher) readEvents() {
 			case <-w.done:
 				// Shutdown triggered – expected error from Close(fd).
 			default:
-				w.reportError(err)
+				w.reportError(apperror.NewError("reading inotify events failed").AddError(err))
 			}
 			return
 		}
@@ -205,7 +206,7 @@ func (w *Watcher) readEvents() {
 			offset += unix.SizeofInotifyEvent + nameLen
 
 			if mask&unix.IN_Q_OVERFLOW != 0 {
-				w.reportError(errors.New("watcher: inotify queue overflow; events were lost, restart metad"))
+				w.reportError(apperror.NewError("inotify queue overflow; events were lost, restart metad"))
 				continue
 			}
 
@@ -223,7 +224,7 @@ func (w *Watcher) readEvents() {
 			}
 			if mask&(unix.IN_DELETE_SELF|unix.IN_MOVE_SELF) != 0 {
 				w.removeTree(dir)
-				w.reportError(fmt.Errorf("watcher: watched directory %q moved or removed", dir))
+				w.reportError(apperror.NewErrorf("watched directory %q moved or removed", dir))
 				continue
 			}
 			if mask&unix.IN_ISDIR != 0 && name != "" {
@@ -250,7 +251,7 @@ func (w *Watcher) readEvents() {
 			ev := Event{Name: name, Path: fullPath}
 
 			if deviceID, inodeNum, err := statIdentity(fullPath); err != nil {
-				w.reportError(fmt.Errorf("watcher: stat %q: %w", fullPath, err))
+				w.reportError(apperror.NewErrorf("reading file identity of %q failed", fullPath).AddError(err))
 			} else {
 				ev.DeviceID = deviceID
 				ev.InodeNum = inodeNum
@@ -259,7 +260,7 @@ func (w *Watcher) readEvents() {
 			select {
 			case w.Events <- ev:
 			default:
-				w.reportError(fmt.Errorf("watcher: event queue full; lost open event for %q", fullPath))
+				w.reportError(apperror.NewErrorf("event queue full; lost open event for %q", fullPath))
 			}
 		}
 	}
