@@ -41,6 +41,15 @@ const (
 )
 
 func main() {
+	err := execute()
+	if err != nil {
+		log.Fatal().Err(err).Msg("metad failed")
+	}
+}
+
+// execute wires and runs the daemon. It is separate from main so that the
+// deferred panic handler runs before log.Fatal exits the process.
+func execute() error {
 	defer interruption.Catch()
 
 	api.DisableConfigDir()
@@ -51,13 +60,10 @@ func main() {
 	zerolog.SetGlobalLevel(zerolog.Level(config.Get().LogLevel))
 
 	if !startup.Begin("metad", "daemon") {
-		return
+		return nil
 	}
 
-	err := run(config.Get())
-	if err != nil {
-		log.Fatal().Err(err).Msg("metad failed")
-	}
+	return run(config.Get())
 }
 
 // run starts the watcher and records open events until a termination signal

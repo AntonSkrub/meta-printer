@@ -35,8 +35,6 @@ const (
 
 // prependPDF overlays metadata on the first page without changing the source.
 func prependPDF(m *Metadata, r io.Reader, w io.Writer) error {
-	api.DisableConfigDir()
-
 	original, err := io.ReadAll(r)
 	if err != nil {
 		return apperror.NewError("reading PDF input failed").AddError(err)

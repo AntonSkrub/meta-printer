@@ -333,9 +333,13 @@ func TestPrepend_PSType(t *testing.T) {
 	}
 }
 
+func TestMain(m *testing.M) {
+	api.DisableConfigDir()
+	os.Exit(m.Run())
+}
+
 //nolint:paralleltest // pdfcpu's config directory is process-global.
 func TestPrepend_ConvertedPostScriptJob(t *testing.T) {
-	api.DisableConfigDir()
 	original := buildTextPDF([]string{"original content"}, 595, 842, 100)
 	var out bytes.Buffer
 	// Use a non-seekable reader to mirror input from the preceding CUPS filter.
@@ -456,7 +460,6 @@ func TestPrepend_PDFType(t *testing.T) {
 
 //nolint:paralleltest // pdfcpu's config directory is process-global.
 func TestPrependPDF_OnlyFirstPage(t *testing.T) {
-	api.DisableConfigDir()
 	first := buildTextPDF([]string{"original first"}, 595, 842, 100)
 	second := buildTextPDF([]string{"original second"}, 595, 842, 100)
 	var original bytes.Buffer
@@ -642,7 +645,6 @@ func TestPrependPDF_ExtractedText(t *testing.T) {
 	if err != nil {
 		t.Skip("pdftotext is not installed")
 	}
-	api.DisableConfigDir()
 	first := buildTextPDF([]string{"original first"}, 595, 842, 100)
 	second := buildTextPDF([]string{"original second"}, 595, 842, 100)
 	var original bytes.Buffer
