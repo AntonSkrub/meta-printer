@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/rs/zerolog/log"
 
 	"github.com/AntonSkrub/meta-printer/pkg/config"
@@ -48,6 +49,7 @@ const (
 func main() {
 	defer interruption.Catch()
 
+	api.DisableConfigDir()
 	apperror.ErrorHandler = func(err error, msg string) { //nolint:reassign
 		log.Error().Err(err).Msg(msg)
 	}

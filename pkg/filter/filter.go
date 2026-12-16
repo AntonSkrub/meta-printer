@@ -103,6 +103,8 @@ func (t headerText) pathValue(m *Metadata) string {
 
 // Prepend detects the current stream format and adds metadata to the document.
 // contentType describes the original CUPS job and may differ after conversion.
+// Callers must call api.DisableConfigDir of pdfcpu once at startup, because it
+// changes a process-wide setting and must not run while jobs are processed.
 func Prepend(contentType string, m *Metadata, r io.Reader, w io.Writer) error {
 	if _, err := textForLanguage(m.Language); err != nil {
 		return err
