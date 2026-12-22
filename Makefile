@@ -42,8 +42,9 @@ test-race:
 # Runs the Linux-only tests (inotify, CUPS spool, uninstall script) on any host.
 # The named volumes keep the module and build cache between runs; remove them
 # with: docker volume rm meta-printer-gomod meta-printer-gocache
+# MSYS_NO_PATHCONV stops Git Bash on Windows from rewriting the container paths.
 test-linux:
-	docker run --rm -v "$(CURDIR)":/src -w /src \
+	MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)":/src -w /src \
 		-v meta-printer-gomod:/go/pkg/mod -v meta-printer-gocache:/root/.cache/go-build \
 		$(GO_IMAGE) go test -race $(GOFLAGS) ./...
 
